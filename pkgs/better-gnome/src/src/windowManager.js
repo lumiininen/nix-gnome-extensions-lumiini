@@ -89,10 +89,13 @@ export class WindowManager {
      * @param {Meta.Window} metaWindow
      */
     closeWindow(metaWindow) {
-        if (!metaWindow || !metaWindow.get_compositor_private())
+        if (!metaWindow)
             return;
         this._desktopMinimizedWindows.delete(metaWindow);
-        metaWindow.delete(global.get_current_time());
+        const timestamp =
+            global.get_current_time() ||
+            global.display.get_current_time_roundtrip();
+        metaWindow.delete(timestamp);
     }
 
     /**

@@ -113,11 +113,12 @@ class WindowCard extends St.BoxLayout {
                 icon_size: 13,
             }),
             y_align: Clutter.ActorAlign.CENTER,
-            reactive: false,
+            reactive: true,
             can_focus: false,
             opacity: 0,
         });
         this._closeButton.connect('clicked', () => {
+            this._pressedButton = 0;
             this._onClose?.(this);
         });
         this._headerBox.add_child(this._closeButton);
@@ -211,33 +212,54 @@ class WindowCard extends St.BoxLayout {
         return fallbackBox;
     }
 
+    _syncCloseButtonVisibility() {
+        const visible = this.hover || this._closeButton.hover;
+        this._closeButton.ease({
+            opacity: visible ? 255 : 0,
+            duration: Timing.CARD_FOCUS_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
     _bindSignals() {
-        const clickGesture = new Clutter.ClickGesture({
-            required_button: Clutter.BUTTON_PRIMARY,
-        });
-        clickGesture.connect('may-recognize', () => !this._closeButton.hover);
-        clickGesture.connect('recognize', () => {
-            this._onActivate?.(this);
-        });
-        this.add_action(clickGesture);
+        this._pressedButton = 0;
 
         this.connect('button-press-event', (_actor, event) => {
-            // Middle click closes the window directly from the switcher
-            if (event.get_button() === Clutter.BUTTON_MIDDLE) {
+            const button = event.get_button();
+            if (button === Clutter.BUTTON_MIDDLE) {
+                this._pressedButton = 0;
                 this._onClose?.(this);
+                return Clutter.EVENT_STOP;
+            }
+            if (button === Clutter.BUTTON_PRIMARY) {
+                const source = event.get_source();
+                if (source === this._closeButton || this._closeButton.contains(source)) {
+                    this._pressedButton = 0;
+                    return Clutter.EVENT_PROPAGATE;
+                }
+                this._pressedButton = Clutter.BUTTON_PRIMARY;
                 return Clutter.EVENT_STOP;
             }
             return Clutter.EVENT_PROPAGATE;
         });
 
-        this.connect('notify::hover', () => {
-            this._closeButton.reactive = this.hover;
-            this._closeButton.ease({
-                opacity: this.hover ? 255 : 0,
-                duration: Timing.CARD_FOCUS_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
+        this.connect('button-release-event', (_actor, event) => {
+            const button = event.get_button();
+            if (button === Clutter.BUTTON_PRIMARY &&
+                this._pressedButton === Clutter.BUTTON_PRIMARY) {
+                this._pressedButton = 0;
+                const source = event.get_source();
+                if (source === this._closeButton || this._closeButton.contains(source))
+                    return Clutter.EVENT_PROPAGATE;
+                this._onActivate?.(this);
+                return Clutter.EVENT_STOP;
+            }
+            this._pressedButton = 0;
+            return Clutter.EVENT_PROPAGATE;
         });
+
+        this.connect('notify::hover', () => this._syncCloseButtonVisibility());
+        this._closeButton.connect('notify::hover', () => this._syncCloseButtonVisibility());
 
         this.connect('motion-event', () => {
             if (!this._selected)
