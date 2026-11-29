@@ -1,0 +1,296 @@
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import {LayoutMetrics, Timing} from './constants.js';
+
+/**
+ * A single window preview card in the 2D App Switcher grid.
+ * Renders a Windows 11-style header bar (app icon + window title + close button)
+ * above a live Clutter.Clone window thumbnail, styled natively for GNOME 50.
+ */
+export const WindowCard = GObject.registerClass(
+class WindowCard extends St.Button {
+    /**
+     * @param {object} params
+     * @param {import('gi://Meta').default.Window} params.metaWindow
+     * @param {import('gi://Shell').default.App | null} params.app
+     * @param {number} params.thumbnailHeight
+     * @param {(card: WindowCard) => void} params.onActivate
+     * @param {(card: WindowCard) => void} params.onHover
+     * @param {(card: WindowCard) => void} params.onClose
+     */
+    _init({metaWindow, app, thumbnailHeight, onActivate, onHover, onClose}) {
+        super._init({
+            style_class: 'bg-switcher-card',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            x_expand: false,
+            y_expand: false,
+            pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
+        });
+
+        this.metaWindow = metaWindow;
+        this.app = app;
+        this._thumbnailHeight = thumbnailHeight;
+        this._onActivate = onActivate;
+        this._onHover = onHover;
+        this._onClose = onClose;
+        this._selected = false;
+        this._rowIndex = 0;
+        this._colIndex = 0;
+        this._titleChangedId = 0;
+        this._windowActor = null;
+        this._actorDestroyId = 0;
+
+        const frameRect = metaWindow.get_frame_rect();
+        const rawAspect =
+            frameRect.height > 0 ? frameRect.width / frameRect.height : 16 / 10;
+        this.cardWidth = Math.round(
+            Math.max(
+                LayoutMetrics.CARD_MIN_WIDTH,
+                Math.min(LayoutMetrics.CARD_MAX_WIDTH, thumbnailHeight * rawAspect)
+            )
+        );
+        this.cardHeight = thumbnailHeight + LayoutMetrics.CARD_HEADER_HEIGHT;
+
+        this.set_size(this.cardWidth, this.cardHeight);
+
+        this._buildUI(frameRect);
+        this._bindSignals();
+    }
+
+    _buildUI(frameRect) {
+        this._cardBox = new St.BoxLayout({
+            style_class: 'bg-switcher-card-box',
+            orientation: Clutter.Orientation.VERTICAL,
+            clip_to_allocation: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        this.set_child(this._cardBox);
+
+        // Header bar: [App Icon] [Window Title] [Close Button]
+        this._headerBox = new St.BoxLayout({
+            style_class: 'bg-switcher-card-header',
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            height: LayoutMetrics.CARD_HEADER_HEIGHT,
+        });
+
+        const iconActor = this.app
+            ? this.app.create_icon_texture(20)
+            : new St.Icon({
+                icon_name: 'application-x-executable-symbolic',
+                icon_size: 20,
+            });
+        iconActor.add_style_class_name('bg-switcher-card-icon');
+        this._headerBox.add_child(iconActor);
+
+        const titleText =
+            this.metaWindow.get_title() ||
+            (this.app ? this.app.get_name() : 'Window');
+        this._titleLabel = new St.Label({
+            style_class: 'bg-switcher-card-title',
+            text: titleText,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._titleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._headerBox.add_child(this._titleLabel);
+
+        this._closeButton = new St.Button({
+            style_class: 'bg-switcher-card-close',
+            child: new St.Icon({
+                icon_name: 'window-close-symbolic',
+                icon_size: 14,
+            }),
+            y_align: Clutter.ActorAlign.CENTER,
+            reactive: true,
+            can_focus: false,
+        });
+        this._closeButton.connect('clicked', () => {
+            this._onClose?.(this);
+            return Clutter.EVENT_STOP;
+        });
+        this._headerBox.add_child(this._closeButton);
+
+        this._cardBox.add_child(this._headerBox);
+
+        // Live Window Thumbnail Body
+        this._thumbnailBin = new St.Widget({
+            style_class: 'bg-switcher-card-thumbnail',
+            layout_manager: new Clutter.BinLayout(),
+            x_expand: true,
+            y_expand: true,
+            clip_to_allocation: true,
+            width: this.cardWidth,
+            height: this._thumbnailHeight,
+        });
+
+        const cloneActor = this._createWindowClone(frameRect);
+        this._thumbnailBin.add_child(cloneActor);
+        this._cardBox.add_child(this._thumbnailBin);
+    }
+
+    /**
+     * Creates a proportionally scaled Clutter.Clone of the window's compositor actor,
+     * falling back to an application icon badge if the window texture is unavailable.
+     *
+     * @param {import('gi://Mtk').default.Rectangle} frameRect
+     * @returns {Clutter.Actor}
+     */
+    _createWindowClone(frameRect) {
+        const windowActor = this.metaWindow.get_compositor_private();
+
+        if (windowActor && frameRect.width > 0 && frameRect.height > 0) {
+            const [actorW, actorH] = windowActor.get_size();
+            const sourceW = actorW > 0 ? actorW : frameRect.width;
+            const sourceH = actorH > 0 ? actorH : frameRect.height;
+
+            const scaleX = this.cardWidth / sourceW;
+            const scaleY = this._thumbnailHeight / sourceH;
+            const scale = Math.min(scaleX, scaleY);
+
+            const scaledW = Math.round(sourceW * scale);
+            const scaledH = Math.round(sourceH * scale);
+
+            const cloneHolder = new St.Widget({
+                layout_manager: new Clutter.FixedLayout(),
+                width: scaledW,
+                height: scaledH,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+
+            const clone = new Clutter.Clone({
+                source: windowActor,
+                width: scaledW,
+                height: scaledH,
+                reactive: false,
+            });
+
+            this._windowActor = windowActor;
+            this._actorDestroyId = windowActor.connect('destroy', () => {
+                clone.source = null;
+                this._actorDestroyId = 0;
+                this._windowActor = null;
+            });
+
+            cloneHolder.add_child(clone);
+            return cloneHolder;
+        }
+
+        return this._createFallbackIcon();
+    }
+
+    _createFallbackIcon() {
+        const fallbackBox = new St.BoxLayout({
+            style_class: 'bg-switcher-card-fallback',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+            y_expand: true,
+        });
+
+        const fallbackIcon = this.app
+            ? this.app.create_icon_texture(64)
+            : new St.Icon({
+                icon_name: 'application-x-executable-symbolic',
+                icon_size: 64,
+            });
+        fallbackBox.add_child(fallbackIcon);
+        return fallbackBox;
+    }
+
+    _bindSignals() {
+        this.connect('clicked', () => {
+            this._onActivate?.(this);
+        });
+
+        this.connect('button-press-event', (_actor, event) => {
+            // Middle click closes the window directly from the switcher
+            if (event.get_button() === Clutter.BUTTON_MIDDLE) {
+                this._onClose?.(this);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+
+        this.connect('motion-event', () => {
+            if (!this._selected)
+                this._onHover?.(this);
+            return Clutter.EVENT_PROPAGATE;
+        });
+
+        this._titleChangedId = this.metaWindow.connect('notify::title', () => {
+            if (this._titleLabel)
+                this._titleLabel.text = this.metaWindow.get_title() || '';
+        });
+
+        this.connect('destroy', () => {
+            if (this._titleChangedId && this.metaWindow) {
+                this.metaWindow.disconnect(this._titleChangedId);
+                this._titleChangedId = 0;
+            }
+            if (this._actorDestroyId && this._windowActor) {
+                this._windowActor.disconnect(this._actorDestroyId);
+                this._actorDestroyId = 0;
+                this._windowActor = null;
+            }
+        });
+    }
+
+    /**
+     * Sets the grid position of this card for 2D spatial navigation.
+     *
+     * @param {number} row
+     * @param {number} col
+     * @param {number} x
+     * @param {number} y
+     */
+    setGridCoordinates(row, col, x, y) {
+        this._rowIndex = row;
+        this._colIndex = col;
+        this.gridX = x;
+        this.gridY = y;
+        this.centerX = x + this.cardWidth / 2;
+        this.centerY = y + this.cardHeight / 2;
+    }
+
+    get rowIndex() {
+        return this._rowIndex;
+    }
+
+    get colIndex() {
+        return this._colIndex;
+    }
+
+    /**
+     * Updates the visual selection state (accent ring + subtle scale elevation).
+     *
+     * @param {boolean} selected
+     */
+    setSelected(selected) {
+        if (this._selected === selected)
+            return;
+
+        this._selected = selected;
+        if (selected)
+            this.add_style_class_name('selected');
+        else
+            this.remove_style_class_name('selected');
+
+        this.ease({
+            scale_x: selected ? 1.02 : 1.0,
+            scale_y: selected ? 1.02 : 1.0,
+            duration: Timing.CARD_FOCUS_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+});

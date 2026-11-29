@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <enum id="org.gnome.shell.extensions.better-gnome.ThreeFingerDownAction">
+    <value value="0" nick="overview"/>
+    <value value="1" nick="show-desktop"/>
+    <value value="2" nick="close-overview-only"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.better-gnome"
+          path="/org/gnome/shell/extensions/better-gnome/">
+
+    <key name="current-workspace-only" type="b">
+      <default>false</default>
+      <summary>Show windows from current workspace only</summary>
+      <description>When enabled, the 3-finger app switcher only lists windows from the active workspace.</description>
+    </key>
+
+    <key name="release-to-activate" type="b">
+      <default>true</default>
+      <summary>Activate selected window when lifting 3 fingers after scrubbing</summary>
+      <description>If true, holding and scrubbing 3 fingers selects and activates a window on release, while a quick swipe keeps the switcher open for 2D scrolling.</description>
+    </key>
+
+    <key name="three-finger-down-action" enum="org.gnome.shell.extensions.better-gnome.ThreeFingerDownAction">
+      <default>'overview'</default>
+      <summary>Action for 3-finger swipe down from the desktop</summary>
+      <description>Determines whether 3-finger swipe down on the desktop opens the GNOME Overview (workspace thumbnails + current workspace windows), toggles Show Desktop, or only exits Overview when already open.</description>
+    </key>
+
+    <key name="swipe-sensitivity" type="d">
+      <default>1.0</default>
+      <range min="0.3" max="3.0"/>
+      <summary>Touchpad 2D scrub sensitivity</summary>
+      <description>Multiplier for horizontal and vertical touchpad movement inside the app switcher.</description>
+    </key>
+
+    <key name="max-columns-per-row" type="i">
+      <default>3</default>
+      <range min="2" max="6"/>
+      <summary>Target columns per row in the 2D switcher grid</summary>
+      <description>Maximum number of window cards placed in each horizontal row before wrapping or overflowing horizontally.</description>
+    </key>
+
+    <key name="thumbnail-row-height" type="i">
+      <default>240</default>
+      <range min="140" max="420"/>
+      <summary>Height of window thumbnails in pixels</summary>
+      <description>Target height of the live window thumbnail area inside each switcher card.</description>
+    </key>
+
+    <key name="override-alt-tab" type="b">
+      <default>false</default>
+      <summary>Also use the 2D thumbnail switcher for Alt+Tab</summary>
+      <description>When enabled, pressing Alt+Tab opens this Windows-style 2D GNOME switcher instead of the default switcher.</description>
+    </key>
+
+  </schema>
+</schemalist>

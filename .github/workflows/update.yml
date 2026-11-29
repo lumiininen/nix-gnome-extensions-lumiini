@@ -42,7 +42,8 @@ jobs:
               domain_match = re.search(r'domain\s*=\s*"([^"]+)";', content)
 
               if not (owner_match and repo_match and rev_match):
-                  raise SystemExit(f"Could not parse upstream metadata in {pkg_path}")
+                  print(f"[{pkg_name}] vendored local package, skipping upstream check")
+                  continue
 
               domain = domain_match.group(1) if domain_match else "github.com"
               owner = owner_match.group(1)

@@ -1,0 +1,11 @@
+{
+  "uuid": "better-gnome@lumiini.github.io",
+  "name": "Better GNOME Gestures & Switcher",
+  "description": "Windows 11-inspired touchpad gestures with a native GNOME 50 look: 3-finger 2D thumbnail app switcher, 3-finger vertical Overview, and 4-finger workspace switching.",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.better-gnome",
+  "url": "https://github.com/lumiininen/nix-gnome-extensions-lumiini",
+  "version": 1
+}

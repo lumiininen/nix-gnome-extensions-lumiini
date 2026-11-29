@@ -11,6 +11,7 @@
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
       extensionNames = [
         "auto-power-profile"
+        "better-gnome"
         "compact-top-bar"
         "hide-top-bar"
       ];

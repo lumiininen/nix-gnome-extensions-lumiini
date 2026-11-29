@@ -26,7 +26,7 @@ jobs:
         run: |
           nix flake show
           nix flake check --print-build-logs
-          for pkg in auto-power-profile compact-top-bar hide-top-bar; do
+          for pkg in auto-power-profile better-gnome compact-top-bar hide-top-bar; do
             nix eval ".#packages.aarch64-linux.${pkg}.drvPath"
           done
 
@@ -42,6 +42,7 @@ jobs:
             in
             [
               pkgs.gnomeExtensions.auto-power-profile
+              pkgs.gnomeExtensions.better-gnome
               pkgs.gnomeExtensions.compact-top-bar
               pkgs.gnomeExtensions.hide-top-bar
             ]
