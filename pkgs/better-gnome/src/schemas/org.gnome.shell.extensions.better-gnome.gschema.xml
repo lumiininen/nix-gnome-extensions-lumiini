@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <enum id="org.gnome.shell.extensions.better-gnome.ThreeFingerDownAction">
+  <enum id="org.gnome.shell.extensions.better-gnome.ThreeFingerVerticalAction">
     <value value="0" nick="overview"/>
     <value value="1" nick="show-desktop"/>
     <value value="2" nick="close-overview-only"/>
+    <value value="3" nick="app-switcher"/>
+    <value value="4" nick="disabled"/>
   </enum>
 
   <schema id="org.gnome.shell.extensions.better-gnome"
@@ -21,10 +23,16 @@
       <description>If true (Windows 10/11 behavior), lifting 3 fingers immediately activates the selected window even on quick flicks. If false, the switcher stays open for further scrolling/clicking.</description>
     </key>
 
-    <key name="three-finger-down-action" enum="org.gnome.shell.extensions.better-gnome.ThreeFingerDownAction">
+    <key name="three-finger-up-action" enum="org.gnome.shell.extensions.better-gnome.ThreeFingerVerticalAction">
+      <default>'overview'</default>
+      <summary>Action for 3-finger swipe up from the desktop</summary>
+      <description>Determines whether 3-finger swipe up on the desktop opens GNOME Overview (restoring Show Desktop first if minimized), opens the 2D App Switcher, toggles Show Desktop, or is disabled.</description>
+    </key>
+
+    <key name="three-finger-down-action" enum="org.gnome.shell.extensions.better-gnome.ThreeFingerVerticalAction">
       <default>'show-desktop'</default>
       <summary>Action for 3-finger swipe down from the desktop</summary>
-      <description>Determines whether 3-finger swipe down on the desktop minimizes all windows (Windows 10/11 Show Desktop, with 3-finger up restoring them), opens GNOME Overview, or only exits Overview when already open.</description>
+      <description>Determines whether 3-finger swipe down on the desktop minimizes all windows (Show Desktop), opens GNOME Overview, opens the 2D App Switcher, only exits Overview when already open, or is disabled.</description>
     </key>
 
     <key name="swipe-sensitivity" type="d">

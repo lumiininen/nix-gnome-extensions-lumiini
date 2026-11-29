@@ -8,7 +8,7 @@ let
 in
 stdenv.mkDerivation {
   pname = "gnome-shell-extension-better-gnome";
-  version = "50.5.0";
+  version = "50.6.0";
 
   src = ./src;
 

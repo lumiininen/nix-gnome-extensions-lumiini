@@ -7,7 +7,7 @@ import {
     GestureAxisLock,
     LayoutMetrics,
     SettingsKey,
-    ThreeFingerDownAction,
+    ThreeFingerVerticalAction,
 } from './constants.js';
 
 function primaryModifier(mask) {
@@ -26,8 +26,8 @@ function primaryModifier(mask) {
  * Coordinates GNOME 50 touchpad gestures in Windows 10/11 style:
  *  - Enforces 4-finger-only horizontal workspace switching (desktop & overview)
  *  - 3-finger left/right opens the 2D Thumbnail App Switcher and activates on release
- *  - 3-finger down on desktop defaults to Show Desktop (minimize all), and 3-finger up
- *    right after restores them (otherwise opens GNOME Overview / Task View)
+ *  - 3-finger up and 3-finger down are both configurable (Overview, Show Desktop,
+ *    App Switcher, or Disabled)
  */
 export class GestureController {
     /**
@@ -56,6 +56,7 @@ export class GestureController {
         this._accumDy = 0;
         this._startedWhileSwitcherOpen = false;
         this._verticalActionTriggered = false;
+        this._pendingVerticalAction = null;
     }
 
     enable() {
@@ -118,7 +119,7 @@ export class GestureController {
 
     /**
      * Temporarily suppresses Main.overview._swipeTracker while the 3-finger 2D
-     * App Switcher or desktop Show Desktop / Restore action is active.
+     * App Switcher or a custom vertical 3-finger action is active.
      */
     _suppressOverviewSwipeTracker() {
         if (this._overviewTrackerSuppressed)
@@ -189,6 +190,7 @@ export class GestureController {
         this._accumDx = 0;
         this._accumDy = 0;
         this._verticalActionTriggered = false;
+        this._pendingVerticalAction = null;
 
         // Prevent workspace SwipeTrackers from picking up 3-finger horizontal swipes
         this._setWorkspaceTouchpadGesturesEnabled(false);
@@ -206,11 +208,81 @@ export class GestureController {
         return Clutter.EVENT_PROPAGATE;
     }
 
+    _openSwitcherFromGesture(forward) {
+        this._axisLock = GestureAxisLock.HORIZONTAL_SWITCHER;
+        this._suppressOverviewSwipeTracker();
+
+        const opened = this._appSwitcher.open({
+            grabModal: false,
+            initialSelectionOffset: this._getInitialSelectionOffset(forward),
+        });
+
+        if (!opened) {
+            this._axisLock = GestureAxisLock.UNDECIDED;
+            this._restoreOverviewSwipeTracker();
+            return Clutter.EVENT_PROPAGATE;
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    _lockVerticalGesture(isUp) {
+        const key = isUp
+            ? SettingsKey.THREE_FINGER_UP_ACTION
+            : SettingsKey.THREE_FINGER_DOWN_ACTION;
+        const action = this._settings.get_string(key);
+
+        if (Main.overview.visible) {
+            if (action === ThreeFingerVerticalAction.DISABLED) {
+                this._axisLock = GestureAxisLock.VERTICAL_CUSTOM;
+                this._pendingVerticalAction = null;
+                this._suppressOverviewSwipeTracker();
+                return Clutter.EVENT_STOP;
+            }
+            this._axisLock = GestureAxisLock.VERTICAL_OVERVIEW;
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        switch (action) {
+        case ThreeFingerVerticalAction.APP_SWITCHER:
+            return this._openSwitcherFromGesture(true);
+
+        case ThreeFingerVerticalAction.OVERVIEW:
+            if (isUp) {
+                if (this._windowManager.hasShowDesktopWindows()) {
+                    this._axisLock = GestureAxisLock.VERTICAL_CUSTOM;
+                    this._pendingVerticalAction = () => this._windowManager.restoreShowDesktop();
+                    this._suppressOverviewSwipeTracker();
+                    return Clutter.EVENT_STOP;
+                }
+                this._axisLock = GestureAxisLock.VERTICAL_OVERVIEW;
+                return Clutter.EVENT_PROPAGATE;
+            }
+            this._axisLock = GestureAxisLock.VERTICAL_CUSTOM;
+            this._pendingVerticalAction = () => Main.overview.show();
+            this._suppressOverviewSwipeTracker();
+            return Clutter.EVENT_STOP;
+
+        case ThreeFingerVerticalAction.SHOW_DESKTOP:
+            this._axisLock = GestureAxisLock.VERTICAL_CUSTOM;
+            this._pendingVerticalAction = () => this._windowManager.toggleShowDesktop();
+            this._suppressOverviewSwipeTracker();
+            return Clutter.EVENT_STOP;
+
+        case ThreeFingerVerticalAction.CLOSE_OVERVIEW_ONLY:
+        case ThreeFingerVerticalAction.DISABLED:
+        default:
+            this._axisLock = GestureAxisLock.VERTICAL_CUSTOM;
+            this._pendingVerticalAction = null;
+            this._suppressOverviewSwipeTracker();
+            return Clutter.EVENT_STOP;
+        }
+    }
+
     _handleThreeFingerUpdate(event) {
         const [dx, dy] = event.get_gesture_motion_delta_unaccelerated();
 
         // If already locked to the 2D App Switcher, feed both horizontal (dx) and
-        // vertical (dy) motion directly into the switcher's 2D grid controller.
+        // vertical (dy) motion directly into the switcher's 2D spatial cursor.
         if (this._axisLock === GestureAxisLock.HORIZONTAL_SWITCHER) {
             this._appSwitcher.handleTouchpadScrub(dx, dy, false);
             return Clutter.EVENT_STOP;
@@ -224,58 +296,25 @@ export class GestureController {
             if (distance < LayoutMetrics.DIRECTION_LOCK_THRESHOLD_PX)
                 return Clutter.EVENT_PROPAGATE;
 
-            if (Math.abs(this._accumDx) >= Math.abs(this._accumDy) && !Main.overview.visible) {
-                // Horizontal 3-finger motion -> Open the Windows 10/11-style 2D App Switcher
-                this._axisLock = GestureAxisLock.HORIZONTAL_SWITCHER;
-                this._suppressOverviewSwipeTracker();
-
-                const opened = this._appSwitcher.open({
-                    grabModal: false,
-                    initialSelectionOffset: this._getInitialSelectionOffset(this._accumDx > 0),
-                });
-
-                if (!opened) {
-                    this._axisLock = GestureAxisLock.UNDECIDED;
-                    this._restoreOverviewSwipeTracker();
-                    return Clutter.EVENT_PROPAGATE;
+            if (Math.abs(this._accumDx) >= Math.abs(this._accumDy)) {
+                if (Main.overview.visible) {
+                    this._axisLock = GestureAxisLock.VERTICAL_OVERVIEW;
+                    return Clutter.EVENT_STOP;
                 }
-                return Clutter.EVENT_STOP;
-            } else if (!Main.overview.visible && this._accumDy > 0) {
-                // Downward 3-finger motion from Desktop -> suppress native Overview tracker
-                this._axisLock = GestureAxisLock.VERTICAL_DOWN_DESKTOP;
-                this._suppressOverviewSwipeTracker();
-            } else if (!Main.overview.visible && this._accumDy < 0 &&
-                this._windowManager.hasShowDesktopWindows()) {
-                // Upward 3-finger motion immediately after Show Desktop -> restore windows
-                this._axisLock = GestureAxisLock.VERTICAL_RESTORE_DESKTOP;
-                this._suppressOverviewSwipeTracker();
-            } else {
-                // Upward 3-finger motion or gesture inside Overview -> native Overview SwipeTracker
-                this._axisLock = GestureAxisLock.VERTICAL_OVERVIEW;
+                return this._openSwitcherFromGesture(this._accumDx > 0);
             }
+
+            const result = this._lockVerticalGesture(this._accumDy < 0);
+            if (this._axisLock !== GestureAxisLock.VERTICAL_CUSTOM)
+                return result;
         }
 
-        if (this._axisLock === GestureAxisLock.VERTICAL_DOWN_DESKTOP) {
+        if (this._axisLock === GestureAxisLock.VERTICAL_CUSTOM) {
             if (!this._verticalActionTriggered &&
-                this._accumDy >= LayoutMetrics.VERTICAL_ACTION_THRESHOLD_PX) {
-                this._verticalActionTriggered = true;
-                const action = this._settings.get_string(
-                    SettingsKey.THREE_FINGER_DOWN_ACTION
-                );
-
-                if (action === ThreeFingerDownAction.OVERVIEW)
-                    Main.overview.show();
-                else if (action === ThreeFingerDownAction.SHOW_DESKTOP)
-                    this._windowManager.toggleShowDesktop();
-            }
-            return Clutter.EVENT_STOP;
-        }
-
-        if (this._axisLock === GestureAxisLock.VERTICAL_RESTORE_DESKTOP) {
-            if (!this._verticalActionTriggered &&
+                this._pendingVerticalAction &&
                 Math.abs(this._accumDy) >= LayoutMetrics.VERTICAL_ACTION_THRESHOLD_PX) {
                 this._verticalActionTriggered = true;
-                this._windowManager.restoreShowDesktop();
+                this._pendingVerticalAction();
             }
             return Clutter.EVENT_STOP;
         }
@@ -287,8 +326,7 @@ export class GestureController {
     _handleThreeFingerEnd(cancelled) {
         this._setWorkspaceTouchpadGesturesEnabled(true);
 
-        if (this._axisLock === GestureAxisLock.VERTICAL_DOWN_DESKTOP ||
-            this._axisLock === GestureAxisLock.VERTICAL_RESTORE_DESKTOP) {
+        if (this._axisLock === GestureAxisLock.VERTICAL_CUSTOM) {
             this._restoreOverviewSwipeTracker();
             this._resetGestureState();
             return Clutter.EVENT_STOP;

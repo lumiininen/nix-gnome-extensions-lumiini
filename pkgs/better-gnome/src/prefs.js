@@ -3,7 +3,33 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {SettingsKey, ThreeFingerDownAction} from './src/constants.js';
+import {SettingsKey, ThreeFingerVerticalAction} from './src/constants.js';
+
+function createActionComboRow({settings, key, title, subtitle, actions}) {
+    const stringList = new Gtk.StringList();
+    for (const item of actions)
+        stringList.append(item.label);
+
+    const row = new Adw.ComboRow({
+        title,
+        subtitle,
+        model: stringList,
+    });
+
+    const currentAction = settings.get_string(key);
+    const initialIdx = Math.max(
+        0,
+        actions.findIndex(item => item.id === currentAction)
+    );
+    row.set_selected(initialIdx);
+    row.connect('notify::selected', () => {
+        const chosen = actions[row.get_selected()];
+        if (chosen)
+            settings.set_string(key, chosen.id);
+    });
+
+    return row;
+}
 
 /**
  * Libadwaita Preferences UI for Better GNOME (GNOME 50).
@@ -22,7 +48,7 @@ export default class BetterGnomePreferences extends ExtensionPreferences {
         const gestureGroup = new Adw.PreferencesGroup({
             title: 'Touchpad Gestures',
             description:
-                '3 fingers left/right opens the 2D Switcher, 3 fingers up opens Overview, and 4 fingers left/right switches workspaces.',
+                '3 fingers left/right opens the 2D Switcher, 3 fingers up/down are configurable below, and 4 fingers left/right switches workspaces.',
         });
         page.add(gestureGroup);
 
@@ -39,46 +65,65 @@ export default class BetterGnomePreferences extends ExtensionPreferences {
         );
         gestureGroup.add(releaseRow);
 
-        const downActions = [
-            {
-                id: ThreeFingerDownAction.OVERVIEW,
-                label: 'Show Overview (Workspace Thumbnails + Current Apps)',
-            },
-            {
-                id: ThreeFingerDownAction.SHOW_DESKTOP,
-                label: 'Show Desktop (Minimize / Restore Windows)',
-            },
-            {
-                id: ThreeFingerDownAction.CLOSE_OVERVIEW_ONLY,
-                label: 'Exit Overview Only',
-            },
-        ];
-        const downStringList = new Gtk.StringList();
-        for (const item of downActions)
-            downStringList.append(item.label);
-
-        const downActionRow = new Adw.ComboRow({
-            title: '3-Finger Swipe Down on Desktop',
-            subtitle: 'Action triggered when swiping 3 fingers down outside Overview',
-            model: downStringList,
+        const upActionRow = createActionComboRow({
+            settings,
+            key: SettingsKey.THREE_FINGER_UP_ACTION,
+            title: '3-Finger Swipe Up',
+            subtitle: 'Action triggered when swiping 3 fingers up',
+            actions: [
+                {
+                    id: ThreeFingerVerticalAction.OVERVIEW,
+                    label: 'Show Overview (Restores Show Desktop first if minimized)',
+                },
+                {
+                    id: ThreeFingerVerticalAction.APP_SWITCHER,
+                    label: 'Open 2D App Switcher',
+                },
+                {
+                    id: ThreeFingerVerticalAction.SHOW_DESKTOP,
+                    label: 'Show Desktop (Minimize / Restore Windows)',
+                },
+                {
+                    id: ThreeFingerVerticalAction.DISABLED,
+                    label: 'Disabled',
+                },
+            ],
         });
+        gestureGroup.add(upActionRow);
 
-        const currentDownAction = settings.get_string(SettingsKey.THREE_FINGER_DOWN_ACTION);
-        const initialDownIdx = Math.max(
-            0,
-            downActions.findIndex(item => item.id === currentDownAction)
-        );
-        downActionRow.set_selected(initialDownIdx);
-        downActionRow.connect('notify::selected', () => {
-            const chosen = downActions[downActionRow.get_selected()];
-            if (chosen)
-                settings.set_string(SettingsKey.THREE_FINGER_DOWN_ACTION, chosen.id);
+        const downActionRow = createActionComboRow({
+            settings,
+            key: SettingsKey.THREE_FINGER_DOWN_ACTION,
+            title: '3-Finger Swipe Down',
+            subtitle: 'Action triggered when swiping 3 fingers down',
+            actions: [
+                {
+                    id: ThreeFingerVerticalAction.SHOW_DESKTOP,
+                    label: 'Show Desktop (Minimize / Restore Windows)',
+                },
+                {
+                    id: ThreeFingerVerticalAction.OVERVIEW,
+                    label: 'Show Overview (Workspace Thumbnails + Current Apps)',
+                },
+                {
+                    id: ThreeFingerVerticalAction.APP_SWITCHER,
+                    label: 'Open 2D App Switcher',
+                },
+                {
+                    id: ThreeFingerVerticalAction.CLOSE_OVERVIEW_ONLY,
+                    label: 'Exit Overview Only',
+                },
+                {
+                    id: ThreeFingerVerticalAction.DISABLED,
+                    label: 'Disabled',
+                },
+            ],
         });
         gestureGroup.add(downActionRow);
 
         const sensitivityRow = new Adw.SpinRow({
             title: '2D Scrub Sensitivity',
-            subtitle: 'Speed multiplier for horizontal & vertical touchpad movement in the switcher',
+            subtitle: 'Speed multiplier for 2D touchpad movement inside the switcher',
             adjustment: new Gtk.Adjustment({
                 lower: 0.3,
                 upper: 3.0,

@@ -5,6 +5,7 @@
 export const SettingsKey = Object.freeze({
     CURRENT_WORKSPACE_ONLY: 'current-workspace-only',
     RELEASE_TO_ACTIVATE: 'release-to-activate',
+    THREE_FINGER_UP_ACTION: 'three-finger-up-action',
     THREE_FINGER_DOWN_ACTION: 'three-finger-down-action',
     SWIPE_SENSITIVITY: 'swipe-sensitivity',
     MAX_COLUMNS_PER_ROW: 'max-columns-per-row',
@@ -12,18 +13,19 @@ export const SettingsKey = Object.freeze({
     OVERRIDE_ALT_TAB: 'override-alt-tab',
 });
 
-export const ThreeFingerDownAction = Object.freeze({
+export const ThreeFingerVerticalAction = Object.freeze({
     OVERVIEW: 'overview',
     SHOW_DESKTOP: 'show-desktop',
     CLOSE_OVERVIEW_ONLY: 'close-overview-only',
+    APP_SWITCHER: 'app-switcher',
+    DISABLED: 'disabled',
 });
 
 export const GestureAxisLock = Object.freeze({
     UNDECIDED: 0,
     HORIZONTAL_SWITCHER: 1,
     VERTICAL_OVERVIEW: 2,
-    VERTICAL_DOWN_DESKTOP: 3,
-    VERTICAL_RESTORE_DESKTOP: 4,
+    VERTICAL_CUSTOM: 3,
 });
 
 export const Timing = Object.freeze({
