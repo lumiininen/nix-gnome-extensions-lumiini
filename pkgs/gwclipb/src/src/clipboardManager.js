@@ -26,6 +26,7 @@ export class ClipboardManager {
         this._clipboard = St.Clipboard.get_default();
         this._selection = global.display.get_selection();
         this._selectionChangedId = 0;
+        this._initialSyncId = 0;
         this._enabled = false;
         this._captureSeq = 0;
         this._suppressHash = null;
@@ -50,6 +51,18 @@ export class ClipboardManager {
                     this._onClipboardChanged();
             }
         );
+
+        // Capture any item already sitting in the system clipboard when enabled
+        this._initialSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._initialSyncId = 0;
+            if (this._enabled)
+                this._onClipboardChanged();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _sha256(bytes) {
+        return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
     }
 
     onChanged(listener) {
@@ -121,12 +134,18 @@ export class ClipboardManager {
      * Copies plain text (e.g. an emoji or special character) to the clipboard.
      *
      * @param {string} text
+     * @param {{addToHistory?: boolean}} [options]
      */
-    copyTextToClipboard(text) {
+    copyTextToClipboard(text, {addToHistory = true} = {}) {
         if (!text)
             return;
         const bytes = GLib.Bytes.new(new TextEncoder().encode(text));
-        this._suppressHash = GLib.Checksum.compute_for_bytes(GLib.ChecksumType.SHA256, bytes);
+        const hash = this._sha256(bytes);
+
+        if (addToHistory)
+            this._upsertTextEntry(text, hash);
+
+        this._suppressHash = hash;
         this._clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
     }
 
@@ -221,7 +240,7 @@ export class ClipboardManager {
 
     _recordText(text) {
         const bytes = GLib.Bytes.new(new TextEncoder().encode(text));
-        const hash = GLib.Checksum.compute_for_bytes(GLib.ChecksumType.SHA256, bytes);
+        const hash = this._sha256(bytes);
 
         if (this._suppressHash === hash) {
             this._suppressHash = null;
@@ -229,6 +248,10 @@ export class ClipboardManager {
         }
         this._suppressHash = null;
 
+        this._upsertTextEntry(text, hash);
+    }
+
+    _upsertTextEntry(text, hash) {
         const existingIdx = this._entries.findIndex(
             e => e.type === EntryType.TEXT && e.hash === hash
         );
@@ -253,7 +276,7 @@ export class ClipboardManager {
     }
 
     _recordImage(bytes, rawData, imgSpec) {
-        const hash = GLib.Checksum.compute_for_bytes(GLib.ChecksumType.SHA256, bytes);
+        const hash = this._sha256(bytes);
 
         if (this._suppressHash === hash) {
             this._suppressHash = null;
@@ -383,6 +406,10 @@ export class ClipboardManager {
     destroy() {
         this._enabled = false;
         this._captureSeq++;
+        if (this._initialSyncId) {
+            GLib.source_remove(this._initialSyncId);
+            this._initialSyncId = 0;
+        }
         if (this._selection && this._selectionChangedId) {
             this._selection.disconnect(this._selectionChangedId);
             this._selectionChangedId = 0;

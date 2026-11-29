@@ -10,6 +10,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {CaretLocator} from './caretLocator.js';
 import {EntryType, Layout, SettingsKey, TabId, Timing} from './constants.js';
 import {EMOJI_CATEGORIES, EMOJI_ITEMS} from './emojiData.js';
 import {SYMBOL_CATEGORIES, SYMBOL_ITEMS} from './symbolData.js';
@@ -68,6 +69,7 @@ class ClipboardPopup extends St.Widget {
         this._settings = settings;
         this._clipboardManager = clipboardManager;
         this._pasteHelper = pasteHelper;
+        this._caretLocator = new CaretLocator();
 
         this._isOpen = false;
         this._hasModal = false;
@@ -323,7 +325,8 @@ class ClipboardPopup extends St.Widget {
     }
 
     open(tabId = TabId.CLIPBOARD) {
-        const monitor = Main.layoutManager.currentMonitor || Main.layoutManager.primaryMonitor;
+        const monitorIndex = Main.layoutManager.currentIndex ?? Main.layoutManager.primaryIndex;
+        const monitor = Main.layoutManager.monitors[monitorIndex] || Main.layoutManager.primaryMonitor;
         this.set_position(monitor.x, monitor.y);
         this.set_size(monitor.width, monitor.height);
 
@@ -331,20 +334,21 @@ class ClipboardPopup extends St.Widget {
         if (this._blurEffect)
             this._blurEffect.radius = 14 * scaleFactor;
 
-        let panelX = Math.round((monitor.width - Layout.POPUP_WIDTH) / 2);
-        let panelY = Math.round((monitor.height - Layout.POPUP_HEIGHT) / 2);
-
-        if (this._settings.get_boolean(SettingsKey.POPUP_AT_CURSOR)) {
-            const [px, py] = global.get_pointer();
-            const relX = px - monitor.x;
-            const relY = py - monitor.y;
-            panelX = Math.max(16, Math.min(monitor.width - Layout.POPUP_WIDTH - 16, relX - Math.round(Layout.POPUP_WIDTH / 2)));
-            panelY = Math.max(16, Math.min(monitor.height - Layout.POPUP_HEIGHT - 16, relY + 14));
-        }
-
+        // Compute anchor before modal grab steals focus from the active text box
+        const focusWindow = global.display.focus_window;
+        const {x: panelX, y: panelY} = this._caretLocator.computePopupPosition({
+            monitorIndex,
+            monitor,
+            popupWidth: Layout.POPUP_WIDTH,
+            popupHeight: Layout.POPUP_HEIGHT,
+            focusWindow,
+            smartPosition: this._settings.get_boolean(SettingsKey.POPUP_AT_CURSOR),
+        });
         this._panel.set_position(panelX, panelY);
+        this._caretLocator.setPaused(true);
 
         this._isOpen = true;
+        this.reactive = true;
         this.visible = true;
         this._disableUnredirect();
 
@@ -751,7 +755,7 @@ class ClipboardPopup extends St.Widget {
     _activateCharacter(item, isEmoji) {
         if (isEmoji)
             this._recordRecentEmoji(item.char);
-        this._clipboardManager.copyTextToClipboard(item.char);
+        this._clipboardManager.copyTextToClipboard(item.char, {addToHistory: true});
         this.close();
         this._pasteHelper.schedulePaste();
     }
@@ -767,7 +771,9 @@ class ClipboardPopup extends St.Widget {
             return;
 
         this._isOpen = false;
+        this.reactive = false;
         this._releaseModal();
+        this._caretLocator.setPaused(false);
 
         this.remove_all_transitions();
         this.ease({
@@ -816,6 +822,8 @@ class ClipboardPopup extends St.Widget {
         this._isOpen = false;
         this._unsubClipboard?.();
         this._unsubClipboard = null;
+        this._caretLocator?.destroy();
+        this._caretLocator = null;
         Main.layoutManager.disconnectObject(this);
         this._releaseModal();
         this._enableUnredirect();

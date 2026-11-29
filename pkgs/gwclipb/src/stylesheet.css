@@ -3,7 +3,7 @@
    ========================================================================== */
 
 .gwclipb-backdrop {
-    background-color: rgba(0, 0, 0, 0.12);
+    background-color: transparent;
 }
 
 .gwclipb-panel {

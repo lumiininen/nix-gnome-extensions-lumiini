@@ -140,8 +140,8 @@ export default class GwclipbPreferences extends ExtensionPreferences {
         behaviorGroup.add(ignorePasswordsRow);
 
         const popupAtCursorRow = new Adw.SwitchRow({
-            title: 'Open Near Cursor',
-            subtitle: 'Position popup near the mouse pointer instead of centering on the monitor',
+            title: 'Position Near Text Box / Cursor',
+            subtitle: 'Open beside the active text caret or pointer (Windows 11 style) instead of screen center',
         });
         settings.bind(SettingsKey.POPUP_AT_CURSOR, popupAtCursorRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         behaviorGroup.add(popupAtCursorRow);

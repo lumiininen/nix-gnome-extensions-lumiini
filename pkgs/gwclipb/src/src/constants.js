@@ -26,8 +26,8 @@ export const EntryType = Object.freeze({
 });
 
 export const Timing = Object.freeze({
-    FADE_IN_MS: 120,
-    FADE_OUT_MS: 90,
+    FADE_IN_MS: 110,
+    FADE_OUT_MS: 60,
 });
 
 export const Layout = Object.freeze({

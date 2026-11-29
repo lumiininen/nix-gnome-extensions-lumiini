@@ -29,7 +29,7 @@
     </key>
 
     <key name="paste-delay-ms" type="i">
-      <default>70</default>
+      <default>100</default>
       <range min="20" max="300"/>
       <summary>Delay before auto-pasting (ms)</summary>
       <description>Wait time after closing the popup so the previous window regains focus before paste keys are sent.</description>
@@ -48,9 +48,9 @@
     </key>
 
     <key name="popup-at-cursor" type="b">
-      <default>false</default>
-      <summary>Open popup near pointer instead of centered</summary>
-      <description>When enabled, opens the popup near the mouse cursor clamped to monitor bounds instead of centering on the active monitor.</description>
+      <default>true</default>
+      <summary>Position popup near text caret or cursor</summary>
+      <description>When enabled, opens the popup near the active text caret, pointer, or window corner like Windows 11 instead of centering on the monitor.</description>
     </key>
 
     <key name="recent-emojis" type="as">

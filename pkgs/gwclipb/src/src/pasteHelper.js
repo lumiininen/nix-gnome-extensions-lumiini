@@ -1,7 +1,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
-import {SettingsKey} from './constants.js';
+import {SettingsKey, Timing} from './constants.js';
 
 const TERMINAL_WM_CLASSES = new Set([
     'ptyxis',
@@ -55,7 +55,10 @@ export class PasteHelper {
 
         this.cancelPending();
 
-        const delayMs = this._settings.get_int(SettingsKey.PASTE_DELAY_MS);
+        const delayMs = Math.max(
+            this._settings.get_int(SettingsKey.PASTE_DELAY_MS),
+            Timing.FADE_OUT_MS + 25
+        );
         this._pasteTimeoutId = GLib.timeout_add_once(
             GLib.PRIORITY_DEFAULT,
             delayMs,
