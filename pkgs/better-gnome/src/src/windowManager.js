@@ -18,7 +18,7 @@ function isSwitchableWindow(win) {
 
 /**
  * Queries, filters, activates, and manages Meta.Window instances for the 2D switcher
- * and desktop gesture actions in GNOME Shell 50.
+ * and Windows 10/11-style Show Desktop / Restore gestures in GNOME Shell 50.
  */
 export class WindowManager {
     /**
@@ -69,6 +69,8 @@ export class WindowManager {
         if (!metaWindow || !metaWindow.get_compositor_private())
             return;
 
+        this._desktopMinimizedWindows.clear();
+
         const timestamp = global.get_current_time();
         const workspace = metaWindow.get_workspace();
         const workspaceIndex = workspace
@@ -89,7 +91,62 @@ export class WindowManager {
     closeWindow(metaWindow) {
         if (!metaWindow || !metaWindow.get_compositor_private())
             return;
+        this._desktopMinimizedWindows.delete(metaWindow);
         metaWindow.delete(global.get_current_time());
+    }
+
+    /**
+     * Prunes dead or already-unminimized windows and reports whether Show Desktop
+     * currently has windows waiting to be restored on an upward swipe.
+     *
+     * @returns {boolean}
+     */
+    hasShowDesktopWindows() {
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+        const hasVisibleWindow = global.display
+            .get_tab_list(Meta.TabList.NORMAL, activeWorkspace)
+            .some(w => isSwitchableWindow(w) && !w.minimized);
+
+        if (hasVisibleWindow) {
+            this._desktopMinimizedWindows.clear();
+            return false;
+        }
+
+        for (const win of [...this._desktopMinimizedWindows]) {
+            if (!win || !win.get_compositor_private() || !win.minimized)
+                this._desktopMinimizedWindows.delete(win);
+        }
+
+        return this._desktopMinimizedWindows.size > 0;
+    }
+
+    /**
+     * Restores windows previously minimized by Show Desktop (Windows 10/11 3-finger up).
+     *
+     * @returns {boolean} True if at least one window was restored
+     */
+    restoreShowDesktop() {
+        if (this._desktopMinimizedWindows.size === 0)
+            return false;
+
+        let restoredAny = false;
+        let topWindow = null;
+
+        // Restore in reverse minimization order so original top window regains focus
+        for (const win of [...this._desktopMinimizedWindows].reverse()) {
+            if (win && win.get_compositor_private() && win.minimized) {
+                win.unminimize();
+                restoredAny = true;
+                if (!topWindow)
+                    topWindow = win;
+            }
+        }
+
+        this._desktopMinimizedWindows.clear();
+        if (topWindow)
+            topWindow.focus(global.get_current_time());
+
+        return restoredAny;
     }
 
     /**
@@ -112,12 +169,8 @@ export class WindowManager {
                     win.minimize();
                 }
             }
-        } else if (this._desktopMinimizedWindows.size > 0) {
-            for (const win of this._desktopMinimizedWindows) {
-                if (win && win.get_compositor_private() && win.minimized)
-                    win.unminimize();
-            }
-            this._desktopMinimizedWindows.clear();
+        } else {
+            this.restoreShowDesktop();
         }
     }
 

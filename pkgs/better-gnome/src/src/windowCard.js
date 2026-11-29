@@ -8,8 +8,8 @@ import {LayoutMetrics, Timing} from './constants.js';
 
 /**
  * A single window preview card in the 2D App Switcher grid.
- * Renders a Windows 11-style header bar (app icon + window title + close button)
- * above a live Clutter.Clone window thumbnail, styled natively for GNOME 50.
+ * Renders a sleek Windows 11-style top label ([App Icon] [Title] [Hover-only Close])
+ * above a crisp live Clutter.Clone window thumbnail.
  */
 export const WindowCard = GObject.registerClass(
 class WindowCard extends St.Button {
@@ -73,7 +73,7 @@ class WindowCard extends St.Button {
         });
         this.set_child(this._cardBox);
 
-        // Header bar: [App Icon] [Window Title] [Close Button]
+        // Sleek header bar: [16px App Icon] [Window Title] [Hover-only Close Button]
         this._headerBox = new St.BoxLayout({
             style_class: 'bg-switcher-card-header',
             orientation: Clutter.Orientation.HORIZONTAL,
@@ -83,10 +83,10 @@ class WindowCard extends St.Button {
         });
 
         const iconActor = this.app
-            ? this.app.create_icon_texture(20)
+            ? this.app.create_icon_texture(16)
             : new St.Icon({
                 icon_name: 'application-x-executable-symbolic',
-                icon_size: 20,
+                icon_size: 16,
             });
         iconActor.add_style_class_name('bg-switcher-card-icon');
         this._headerBox.add_child(iconActor);
@@ -107,11 +107,12 @@ class WindowCard extends St.Button {
             style_class: 'bg-switcher-card-close',
             child: new St.Icon({
                 icon_name: 'window-close-symbolic',
-                icon_size: 14,
+                icon_size: 13,
             }),
             y_align: Clutter.ActorAlign.CENTER,
             reactive: true,
             can_focus: false,
+            opacity: 0,
         });
         this._closeButton.connect('clicked', () => {
             this._onClose?.(this);
@@ -199,10 +200,10 @@ class WindowCard extends St.Button {
         });
 
         const fallbackIcon = this.app
-            ? this.app.create_icon_texture(64)
+            ? this.app.create_icon_texture(56)
             : new St.Icon({
                 icon_name: 'application-x-executable-symbolic',
-                icon_size: 64,
+                icon_size: 56,
             });
         fallbackBox.add_child(fallbackIcon);
         return fallbackBox;
@@ -220,6 +221,14 @@ class WindowCard extends St.Button {
                 return Clutter.EVENT_STOP;
             }
             return Clutter.EVENT_PROPAGATE;
+        });
+
+        this.connect('notify::hover', () => {
+            this._closeButton?.ease({
+                opacity: this.hover ? 255 : 0,
+                duration: Timing.CARD_FOCUS_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
         });
 
         this.connect('motion-event', () => {
@@ -272,7 +281,7 @@ class WindowCard extends St.Button {
     }
 
     /**
-     * Updates the visual selection state (accent ring + subtle scale elevation).
+     * Updates the visual selection state (crisp Windows 11-style focus ring).
      *
      * @param {boolean} selected
      */
@@ -285,12 +294,5 @@ class WindowCard extends St.Button {
             this.add_style_class_name('selected');
         else
             this.remove_style_class_name('selected');
-
-        this.ease({
-            scale_x: selected ? 1.02 : 1.0,
-            scale_y: selected ? 1.02 : 1.0,
-            duration: Timing.CARD_FOCUS_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
     }
 });

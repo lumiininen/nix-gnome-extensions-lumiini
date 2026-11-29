@@ -27,9 +27,9 @@ export default class BetterGnomePreferences extends ExtensionPreferences {
         page.add(gestureGroup);
 
         const releaseRow = new Adw.SwitchRow({
-            title: 'Activate Window on 3-Finger Release',
+            title: 'Switch Window on 3-Finger Release',
             subtitle:
-                'Hold and scrub 3 fingers in 2D to activate on release; quick flick keeps switcher open for scrolling',
+                'Windows 10/11 style: lift 3 fingers to switch immediately (turn off to keep switcher open)',
         });
         settings.bind(
             SettingsKey.RELEASE_TO_ACTIVATE,

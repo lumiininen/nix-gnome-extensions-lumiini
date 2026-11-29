@@ -517,7 +517,7 @@ class AppSwitcherPopup extends St.Widget {
         this._canvas.set_position(0, 0);
 
         // Center the switcher container on the monitor
-        const footerHeight = 36;
+        const footerHeight = 32;
         const containerW = this._viewportWidth;
         const containerH = this._viewportHeight + footerHeight;
         this._container.set_size(containerW, containerH);
@@ -529,9 +529,15 @@ class AppSwitcherPopup extends St.Widget {
         this._updateScrollbars();
     }
 
+    resetScrubAccumulators() {
+        this._scrubAccumX = 0;
+        this._scrubAccumY = 0;
+    }
+
     /**
      * Handles continuous 2D touchpad scrubbing / smooth scrolling deltas (dx, dy).
-     * Both pans the 2D viewport and steps card selection horizontally and vertically.
+     * Both pans the 2D viewport and steps card selection horizontally and vertically,
+     * with axis-dominant damping so slight finger wobble doesn't jump rows unexpectedly.
      *
      * @param {number} dx Horizontal delta
      * @param {number} dy Vertical delta
@@ -542,8 +548,17 @@ class AppSwitcherPopup extends St.Widget {
             return;
 
         const sensitivity = this._settings.get_double(SettingsKey.SWIPE_SENSITIVITY);
-        const scaledDx = dx * sensitivity;
-        const scaledDy = dy * sensitivity;
+        let scaledDx = dx * sensitivity;
+        let scaledDy = dy * sensitivity;
+
+        if (!directScroll) {
+            const absX = Math.abs(scaledDx);
+            const absY = Math.abs(scaledDy);
+            if (absX > absY * 1.8)
+                scaledDy *= 0.25;
+            else if (absY > absX * 1.8)
+                scaledDx *= 0.25;
+        }
 
         if (directScroll && (this._maxScrollX > 0 || this._maxScrollY > 0))
             this.panViewport(scaledDx, scaledDy, false);
@@ -789,11 +804,14 @@ class AppSwitcherPopup extends St.Widget {
      */
     _updateFooter(card) {
         const appName = card.app ? card.app.get_name() : 'Application';
+        const title = card.metaWindow.get_title();
         const ws = card.metaWindow.get_workspace();
         const wsText = ws ? `Workspace ${ws.index() + 1}` : 'All Workspaces';
-        this._footerAppLabel.text = `${appName}  •  ${wsText}`;
+        this._footerAppLabel.text = title && title !== appName
+            ? `${appName}  —  ${title}`
+            : appName;
         this._footerHintLabel.text =
-            `${this._selectedIndex + 1} / ${this._cards.length}  (Row ${card.rowIndex + 1}, Col ${card.colIndex + 1})`;
+            `${wsText}  •  ${this._selectedIndex + 1} / ${this._cards.length}`;
     }
 
     _removeCardFromGrid(card) {

@@ -17,14 +17,14 @@
 
     <key name="release-to-activate" type="b">
       <default>true</default>
-      <summary>Activate selected window when lifting 3 fingers after scrubbing</summary>
-      <description>If true, holding and scrubbing 3 fingers selects and activates a window on release, while a quick swipe keeps the switcher open for 2D scrolling.</description>
+      <summary>Switch to selected window on 3-finger release</summary>
+      <description>If true (Windows 10/11 behavior), lifting 3 fingers immediately activates the selected window even on quick flicks. If false, the switcher stays open for further scrolling/clicking.</description>
     </key>
 
     <key name="three-finger-down-action" enum="org.gnome.shell.extensions.better-gnome.ThreeFingerDownAction">
-      <default>'overview'</default>
+      <default>'show-desktop'</default>
       <summary>Action for 3-finger swipe down from the desktop</summary>
-      <description>Determines whether 3-finger swipe down on the desktop opens the GNOME Overview (workspace thumbnails + current workspace windows), toggles Show Desktop, or only exits Overview when already open.</description>
+      <description>Determines whether 3-finger swipe down on the desktop minimizes all windows (Windows 10/11 Show Desktop, with 3-finger up restoring them), opens GNOME Overview, or only exits Overview when already open.</description>
     </key>
 
     <key name="swipe-sensitivity" type="d">
@@ -35,14 +35,14 @@
     </key>
 
     <key name="max-columns-per-row" type="i">
-      <default>3</default>
+      <default>4</default>
       <range min="2" max="6"/>
       <summary>Target columns per row in the 2D switcher grid</summary>
-      <description>Maximum number of window cards placed in each horizontal row before wrapping or overflowing horizontally.</description>
+      <description>Maximum number of window cards placed in each horizontal row before wrapping.</description>
     </key>
 
     <key name="thumbnail-row-height" type="i">
-      <default>240</default>
+      <default>200</default>
       <range min="140" max="420"/>
       <summary>Height of window thumbnails in pixels</summary>
       <description>Target height of the live window thumbnail area inside each switcher card.</description>
