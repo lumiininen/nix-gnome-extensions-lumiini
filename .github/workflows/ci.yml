@@ -22,7 +22,7 @@ jobs:
       - name: Setup Nix cache
         uses: DeterminateSystems/magic-nix-cache-action@main
 
-      - name: Validate better-gnome JS syntax and metadata
+      - name: Validate vendored extension JS syntax and metadata
         run: |
           python3 - <<'PY'
           import json
@@ -30,23 +30,23 @@ jobs:
           import re
           import xml.etree.ElementTree as ET
 
-          meta = json.loads(pathlib.Path("pkgs/better-gnome/src/metadata.json").read_text())
-          pkg_nix = pathlib.Path("pkgs/better-gnome/package.nix").read_text()
-          uuid_match = re.search(r'extensionUuid\s*=\s*"([^"]+)";', pkg_nix)
-          assert uuid_match, "Could not find extensionUuid in package.nix"
-          assert meta["uuid"] == uuid_match.group(1), "metadata.json uuid does not match package.nix"
-          assert "50" in meta.get("shell-version", []), "metadata.json shell-version must include 50"
+          for name in ("better-gnome", "gwclipb"):
+              meta = json.loads(pathlib.Path(f"pkgs/{name}/src/metadata.json").read_text())
+              pkg_nix = pathlib.Path(f"pkgs/{name}/package.nix").read_text()
+              uuid_match = re.search(r'extensionUuid\s*=\s*"([^"]+)";', pkg_nix)
+              assert uuid_match, f"Could not find extensionUuid in pkgs/{name}/package.nix"
+              assert meta["uuid"] == uuid_match.group(1), f"{name}: metadata.json uuid does not match package.nix"
+              assert "50" in meta.get("shell-version", []), f"{name}: metadata.json shell-version must include 50"
 
-          schema_root = ET.parse(
-              "pkgs/better-gnome/src/schemas/org.gnome.shell.extensions.better-gnome.gschema.xml"
-          ).getroot()
-          schema_ids = [el.attrib["id"] for el in schema_root.findall("schema")]
-          assert meta["settings-schema"] in schema_ids, "settings-schema missing in gschema.xml"
+              schema_file = f"pkgs/{name}/src/schemas/org.gnome.shell.extensions.{name}.gschema.xml"
+              schema_root = ET.parse(schema_file).getroot()
+              schema_ids = [el.attrib["id"] for el in schema_root.findall("schema")]
+              assert meta["settings-schema"] in schema_ids, f"{name}: settings-schema missing in gschema.xml"
           print("Metadata and schema validation passed")
           PY
 
           nix shell --inputs-from . nixpkgs#gjs -c bash -euo pipefail -c '
-            for f in pkgs/better-gnome/src/*.js pkgs/better-gnome/src/src/*.js; do
+            for f in pkgs/better-gnome/src/*.js pkgs/better-gnome/src/src/*.js pkgs/gwclipb/src/*.js pkgs/gwclipb/src/src/*.js; do
               echo "Checking $f"
               gjs -c "import(\"file://$(realpath "$f")\").catch(e => { if (e instanceof SyntaxError) { printerr(e); imports.system.exit(1); } });"
             done
@@ -56,7 +56,7 @@ jobs:
         run: |
           nix flake show
           nix flake check --print-build-logs
-          for pkg in auto-power-profile better-gnome compact-top-bar hide-top-bar; do
+          for pkg in auto-power-profile better-gnome compact-top-bar gwclipb hide-top-bar; do
             nix eval ".#packages.aarch64-linux.${pkg}.drvPath"
           done
 
@@ -74,6 +74,7 @@ jobs:
               pkgs.gnomeExtensions.auto-power-profile
               pkgs.gnomeExtensions.better-gnome
               pkgs.gnomeExtensions.compact-top-bar
+              pkgs.gnomeExtensions.gwclipb
               pkgs.gnomeExtensions.hide-top-bar
             ]
           '

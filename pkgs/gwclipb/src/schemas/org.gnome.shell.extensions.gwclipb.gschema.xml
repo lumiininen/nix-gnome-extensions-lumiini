@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.gwclipb"
+          path="/org/gnome/shell/extensions/gwclipb/">
+
+    <key name="toggle-clipboard-shortcut" type="as">
+      <default>['&lt;Super&gt;v']</default>
+      <summary>Shortcut to toggle the Clipboard History tab</summary>
+      <description>Global keybinding that opens or closes GWClipb on the Clipboard tab.</description>
+    </key>
+
+    <key name="toggle-emoji-shortcut" type="as">
+      <default>['&lt;Super&gt;period']</default>
+      <summary>Shortcut to toggle the Emoji tab</summary>
+      <description>Global keybinding that opens or closes GWClipb on the Emoji tab.</description>
+    </key>
+
+    <key name="max-history" type="i">
+      <default>50</default>
+      <range min="10" max="200"/>
+      <summary>Maximum unpinned clipboard history items</summary>
+      <description>Maximum number of unpinned text and image items kept in history. Pinned items are never evicted.</description>
+    </key>
+
+    <key name="auto-paste" type="b">
+      <default>true</default>
+      <summary>Automatically paste selected item</summary>
+      <description>When enabled, selecting an item copies it, closes the popup, and injects Ctrl+V (or Ctrl+Shift+V in terminals) into the focused window.</description>
+    </key>
+
+    <key name="paste-delay-ms" type="i">
+      <default>70</default>
+      <range min="20" max="300"/>
+      <summary>Delay before auto-pasting (ms)</summary>
+      <description>Wait time after closing the popup so the previous window regains focus before paste keys are sent.</description>
+    </key>
+
+    <key name="capture-images" type="b">
+      <default>true</default>
+      <summary>Capture copied images in clipboard history</summary>
+      <description>Store copied PNG/JPEG/WebP images on disk and show image thumbnails in the Clipboard tab.</description>
+    </key>
+
+    <key name="ignore-passwords" type="b">
+      <default>true</default>
+      <summary>Ignore password manager secrets</summary>
+      <description>Skip clipboard items marked with the x-kde-passwordManagerHint secret MIME type.</description>
+    </key>
+
+    <key name="popup-at-cursor" type="b">
+      <default>false</default>
+      <summary>Open popup near pointer instead of centered</summary>
+      <description>When enabled, opens the popup near the mouse cursor clamped to monitor bounds instead of centering on the active monitor.</description>
+    </key>
+
+    <key name="recent-emojis" type="as">
+      <default>[]</default>
+      <summary>Recently used emojis</summary>
+      <description>List of recently selected emojis shown at the top of the Emoji tab.</description>
+    </key>
+
+  </schema>
+</schemalist>

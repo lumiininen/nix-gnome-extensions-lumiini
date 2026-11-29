@@ -1,0 +1,11 @@
+{
+  "uuid": "gwclipb@lumiini.github.io",
+  "name": "GWClipb — Clipboard, Emoji & Symbols",
+  "description": "Windows 11-inspired clipboard history (text & images with pinning and persistence), emoji picker, and special characters panel in a GTK4/Adwaita Dark style for GNOME 50.",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.gwclipb",
+  "url": "https://github.com/lumiininen/nix-gnome-extensions-lumiini",
+  "version": 1
+}

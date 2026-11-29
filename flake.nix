@@ -13,6 +13,7 @@
         "auto-power-profile"
         "better-gnome"
         "compact-top-bar"
+        "gwclipb"
         "hide-top-bar"
       ];
       mkExtensions = pkgs:
