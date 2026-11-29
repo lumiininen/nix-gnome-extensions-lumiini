@@ -48,6 +48,7 @@ class AppSwitcherPopup extends St.Widget {
         this._hasModal = false;
         this._modalGrab = null;
         this._modifierMask = 0;
+        this._unredirectDisabled = false;
 
         // Brief hover suppression on open/scroll so pointer doesn't hijack selection
         this._hoverDisabled = false;
@@ -315,6 +316,7 @@ class AppSwitcherPopup extends St.Widget {
 
         this._isOpen = true;
         this.visible = true;
+        this._disableUnredirect();
         this._disableHover();
 
         if (grabModal) {
@@ -845,11 +847,26 @@ class AppSwitcherPopup extends St.Widget {
                     this._canvas.destroy_all_children();
                     this._cards = [];
                     this._rows = [];
+                    this._enableUnredirect();
                 }
             },
         });
 
         this._onClosed?.();
+    }
+
+    _disableUnredirect() {
+        if (this._unredirectDisabled)
+            return;
+        global.compositor.disable_unredirect();
+        this._unredirectDisabled = true;
+    }
+
+    _enableUnredirect() {
+        if (!this._unredirectDisabled)
+            return;
+        global.compositor.enable_unredirect();
+        this._unredirectDisabled = false;
     }
 
     _releaseModal() {
@@ -874,6 +891,7 @@ class AppSwitcherPopup extends St.Widget {
         this._disconnectWindowSignals();
         Main.layoutManager.disconnectObject(this);
         this._releaseModal();
+        this._enableUnredirect();
         this._canvas?.destroy_all_children();
         this._cards = [];
         this._rows = [];
