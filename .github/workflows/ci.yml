@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Evaluate flake and run checks
+        run: |
+          nix flake show
+          nix flake check --print-build-logs
+          for pkg in auto-power-profile compact-top-bar hide-top-bar; do
+            nix eval ".#packages.aarch64-linux.${pkg}.drvPath"
+          done
+
+      - name: Build overlay packages
+        run: |
+          nix build --no-link --print-build-logs --impure --expr '
+            let
+              flake = builtins.getFlake (toString ./.);
+              pkgs = import flake.inputs.nixpkgs {
+                system = builtins.currentSystem;
+                overlays = [ flake.overlays.default ];
+              };
+            in
+            [
+              pkgs.gnomeExtensions.auto-power-profile
+              pkgs.gnomeExtensions.compact-top-bar
+              pkgs.gnomeExtensions.hide-top-bar
+            ]
+          '

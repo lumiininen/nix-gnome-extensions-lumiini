@@ -1,0 +1,125 @@
+name: Update
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Update flake.lock
+        run: nix flake update
+
+      - name: Check and update upstream sources
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+
+          for pkg_path in sorted(pathlib.Path("pkgs").glob("*/package.nix")):
+              pkg_name = pkg_path.parent.name
+              content = pkg_path.read_text()
+
+              owner_match = re.search(r'owner\s*=\s*"([^"]+)";', content)
+              repo_match = re.search(r'repo\s*=\s*"([^"]+)";', content)
+              rev_match = re.search(r'rev\s*=\s*"([0-9a-f]+)";', content)
+              domain_match = re.search(r'domain\s*=\s*"([^"]+)";', content)
+
+              if not (owner_match and repo_match and rev_match):
+                  raise SystemExit(f"Could not parse upstream metadata in {pkg_path}")
+
+              domain = domain_match.group(1) if domain_match else "github.com"
+              owner = owner_match.group(1)
+              repo = repo_match.group(1)
+              current_rev = rev_match.group(1)
+              upstream_url = f"https://{domain}/{owner}/{repo}.git"
+
+              with tempfile.TemporaryDirectory() as tmp:
+                  subprocess.run(
+                      ["git", "clone", "--depth=1", upstream_url, tmp],
+                      check=True,
+                  )
+                  latest_rev = subprocess.check_output(
+                      ["git", "-C", tmp, "rev-parse", "HEAD"], text=True
+                  ).strip()
+                  commit_date = subprocess.check_output(
+                      ["git", "-C", tmp, "show", "-s", "--format=%cs", "HEAD"], text=True
+                  ).strip()
+
+              if latest_rev == current_rev:
+                  print(f"[{pkg_name}] already at {current_rev}")
+                  continue
+
+              print(f"[{pkg_name}] updating {current_rev} -> {latest_rev} ({commit_date})")
+              updated = re.sub(
+                  r'(version\s*=\s*"[^"]*-unstable-)\d{4}-\d{2}-\d{2}(")',
+                  rf"\g<1>{commit_date}\g<2>",
+                  content,
+                  count=1,
+              )
+              updated = re.sub(
+                  r'(rev\s*=\s*")[0-9a-f]+(";)',
+                  rf"\g<1>{latest_rev}\g<2>",
+                  updated,
+                  count=1,
+              )
+              updated = re.sub(
+                  r'(hash\s*=\s*")sha256-[^"]+(";)',
+                  r"\g<1>sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\g<2>",
+                  updated,
+                  count=1,
+              )
+              pkg_path.write_text(updated)
+
+              proc = subprocess.run(
+                  ["nix", "build", "--no-link", f".#{pkg_name}"],
+                  capture_output=True,
+                  text=True,
+              )
+              hash_match = re.search(r"got:\s+(sha256-[A-Za-z0-9+/=]+)", proc.stderr)
+              if not hash_match:
+                  print(proc.stdout)
+                  print(proc.stderr)
+                  raise SystemExit(f"[{pkg_name}] failed to obtain new SRI hash")
+
+              new_hash = hash_match.group(1)
+              print(f"[{pkg_name}] obtained new hash: {new_hash}")
+              updated = re.sub(
+                  r'(hash\s*=\s*")sha256-[^"]+(";)',
+                  rf"\g<1>{new_hash}\g<2>",
+                  updated,
+                  count=1,
+              )
+              pkg_path.write_text(updated)
+          PY
+
+      - name: Verify flake checks and builds
+        run: nix flake check --print-build-logs
+
+      - name: Commit and push updates
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No updates to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flake.lock pkgs/*/package.nix
+          git commit -m "chore: update flake.lock and upstream sources"
+          git push
