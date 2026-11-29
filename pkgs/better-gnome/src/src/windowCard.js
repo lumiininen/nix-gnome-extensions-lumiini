@@ -106,7 +106,7 @@ class WindowCard extends St.BoxLayout {
         this._titleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._headerBox.add_child(this._titleLabel);
 
-        this._closeButton = new St.Button({
+        this._closeButton = new St.Bin({
             style_class: 'bg-switcher-card-close',
             child: new St.Icon({
                 icon_name: 'window-close-symbolic',
@@ -114,12 +114,9 @@ class WindowCard extends St.BoxLayout {
             }),
             y_align: Clutter.ActorAlign.CENTER,
             reactive: true,
+            track_hover: true,
             can_focus: false,
             opacity: 0,
-        });
-        this._closeButton.connect('clicked', () => {
-            this._pressedButton = 0;
-            this._onClose?.(this);
         });
         this._headerBox.add_child(this._closeButton);
 
@@ -223,20 +220,37 @@ class WindowCard extends St.BoxLayout {
 
     _bindSignals() {
         this._pressedButton = 0;
+        this._closePressed = false;
+
+        this._closeButton.connect('button-press-event', (_actor, event) => {
+            if (event.get_button() === Clutter.BUTTON_PRIMARY) {
+                this._closePressed = true;
+                this._pressedButton = 0;
+            }
+            return Clutter.EVENT_STOP;
+        });
+
+        this._closeButton.connect('button-release-event', (_actor, event) => {
+            const wasPressed = this._closePressed;
+            this._closePressed = false;
+            if (wasPressed && event.get_button() === Clutter.BUTTON_PRIMARY)
+                this._onClose?.(this, event.get_time());
+            return Clutter.EVENT_STOP;
+        });
+
+        this._closeButton.connect('leave-event', () => {
+            this._closePressed = false;
+            return Clutter.EVENT_PROPAGATE;
+        });
 
         this.connect('button-press-event', (_actor, event) => {
             const button = event.get_button();
             if (button === Clutter.BUTTON_MIDDLE) {
                 this._pressedButton = 0;
-                this._onClose?.(this);
+                this._onClose?.(this, event.get_time());
                 return Clutter.EVENT_STOP;
             }
             if (button === Clutter.BUTTON_PRIMARY) {
-                const source = event.get_source();
-                if (source === this._closeButton || this._closeButton.contains(source)) {
-                    this._pressedButton = 0;
-                    return Clutter.EVENT_PROPAGATE;
-                }
                 this._pressedButton = Clutter.BUTTON_PRIMARY;
                 return Clutter.EVENT_STOP;
             }
@@ -248,9 +262,6 @@ class WindowCard extends St.BoxLayout {
             if (button === Clutter.BUTTON_PRIMARY &&
                 this._pressedButton === Clutter.BUTTON_PRIMARY) {
                 this._pressedButton = 0;
-                const source = event.get_source();
-                if (source === this._closeButton || this._closeButton.contains(source))
-                    return Clutter.EVENT_PROPAGATE;
                 this._onActivate?.(this);
                 return Clutter.EVENT_STOP;
             }

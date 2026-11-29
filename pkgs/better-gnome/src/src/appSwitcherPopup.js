@@ -94,6 +94,7 @@ class AppSwitcherPopup extends St.Widget {
         });
         // Prevent clicks inside the container from closing the backdrop
         this._container.connect('button-press-event', () => Clutter.EVENT_STOP);
+        this._container.connect('button-release-event', () => Clutter.EVENT_STOP);
         this.add_child(this._container);
 
         // Clipped 2D Viewport holding the fixed-layout card canvas + overlay scrollbars
@@ -257,7 +258,7 @@ class AppSwitcherPopup extends St.Widget {
             case Clutter.KEY_BackSpace: {
                 const selectedCard = this._cards[this._selectedIndex];
                 if (selectedCard)
-                    this._closeCardWindow(selectedCard);
+                    this._closeCardWindow(selectedCard, event.get_time());
                 return Clutter.EVENT_STOP;
             }
 
@@ -433,8 +434,8 @@ class AppSwitcherPopup extends St.Widget {
                     if (idx !== -1)
                         this._selectIndex(idx, false);
                 },
-                onClose: closedCard => {
-                    this._closeCardWindow(closedCard);
+                onClose: (closedCard, timestamp) => {
+                    this._closeCardWindow(closedCard, timestamp);
                 },
             });
             this._cards.push(card);
@@ -802,9 +803,10 @@ class AppSwitcherPopup extends St.Widget {
      * Closes a window from its card and rebuilds the grid or closes the popup if empty.
      *
      * @param {WindowCard} card
+     * @param {number} [timestamp=0]
      */
-    _closeCardWindow(card) {
-        this._windowManager.closeWindow(card.metaWindow);
+    _closeCardWindow(card, timestamp = 0) {
+        this._windowManager.closeWindow(card.metaWindow, timestamp);
         this._removeCardFromGrid(card);
     }
 

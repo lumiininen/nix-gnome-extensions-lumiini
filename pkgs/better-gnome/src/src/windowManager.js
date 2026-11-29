@@ -84,18 +84,25 @@ export class WindowManager {
     }
 
     /**
-     * Requests a graceful close of the target window.
+     * Requests a graceful close of the target window (and any attached dialogs).
      *
      * @param {Meta.Window} metaWindow
+     * @param {number} [timestamp=0]
      */
-    closeWindow(metaWindow) {
+    closeWindow(metaWindow, timestamp = 0) {
         if (!metaWindow)
             return;
         this._desktopMinimizedWindows.delete(metaWindow);
-        const timestamp =
+        const time =
+            timestamp ||
             global.get_current_time() ||
             global.display.get_current_time_roundtrip();
-        metaWindow.delete(timestamp);
+        metaWindow.foreach_transient(transient => {
+            if (transient.is_attached_dialog())
+                transient.delete(time);
+            return true;
+        });
+        metaWindow.delete(time);
     }
 
     /**
