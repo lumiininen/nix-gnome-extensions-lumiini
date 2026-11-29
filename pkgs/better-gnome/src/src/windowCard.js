@@ -8,11 +8,11 @@ import {LayoutMetrics, Timing} from './constants.js';
 
 /**
  * A single window preview card in the 2D App Switcher grid.
- * Renders a sleek Windows 11-style top label ([App Icon] [Title] [Hover-only Close])
+ * Renders a sleek Windows 10/11-style top label ([App Icon] [Title] [Hover-only Close])
  * above a crisp live Clutter.Clone window thumbnail.
  */
 export const WindowCard = GObject.registerClass(
-class WindowCard extends St.Button {
+class WindowCard extends St.BoxLayout {
     /**
      * @param {object} params
      * @param {import('gi://Meta').default.Window} params.metaWindow
@@ -25,6 +25,7 @@ class WindowCard extends St.Button {
     _init({metaWindow, app, thumbnailHeight, onActivate, onHover, onClose}) {
         super._init({
             style_class: 'bg-switcher-card',
+            orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
             can_focus: true,
             track_hover: true,
@@ -73,7 +74,7 @@ class WindowCard extends St.Button {
             x_expand: true,
             y_expand: true,
         });
-        this.set_child(this._cardBox);
+        this.add_child(this._cardBox);
 
         // Sleek header bar: [16px App Icon] [Window Title] [Hover-only Close Button]
         this._headerBox = new St.BoxLayout({
@@ -112,13 +113,12 @@ class WindowCard extends St.Button {
                 icon_size: 13,
             }),
             y_align: Clutter.ActorAlign.CENTER,
-            reactive: true,
+            reactive: false,
             can_focus: false,
             opacity: 0,
         });
         this._closeButton.connect('clicked', () => {
             this._onClose?.(this);
-            return Clutter.EVENT_STOP;
         });
         this._headerBox.add_child(this._closeButton);
 
@@ -212,9 +212,14 @@ class WindowCard extends St.Button {
     }
 
     _bindSignals() {
-        this.connect('clicked', () => {
+        const clickGesture = new Clutter.ClickGesture({
+            required_button: Clutter.BUTTON_PRIMARY,
+        });
+        clickGesture.connect('may-recognize', () => !this._closeButton.hover);
+        clickGesture.connect('recognize', () => {
             this._onActivate?.(this);
         });
+        this.add_action(clickGesture);
 
         this.connect('button-press-event', (_actor, event) => {
             // Middle click closes the window directly from the switcher
@@ -226,7 +231,8 @@ class WindowCard extends St.Button {
         });
 
         this.connect('notify::hover', () => {
-            this._closeButton?.ease({
+            this._closeButton.reactive = this.hover;
+            this._closeButton.ease({
                 opacity: this.hover ? 255 : 0,
                 duration: Timing.CARD_FOCUS_MS,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,

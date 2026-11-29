@@ -63,9 +63,9 @@ class AppSwitcherPopup extends St.Widget {
         this._canvasWidth = 0;
         this._canvasHeight = 0;
 
-        // Continuous 2D touchpad scrub accumulators
-        this._scrubAccumX = 0;
-        this._scrubAccumY = 0;
+        // Virtual 2D pointer over the card canvas for direction-agnostic scrubbing
+        this._virtualX = 0;
+        this._virtualY = 0;
 
         this._buildContainerUI();
         this._bindEvents();
@@ -168,7 +168,7 @@ class AppSwitcherPopup extends St.Widget {
                 if (dx === 0 && dy === 0)
                     return Clutter.EVENT_STOP;
                 this._disableHover();
-                const pixelStep = 48;
+                const pixelStep = 12;
                 this.handleTouchpadScrub(dx * pixelStep, dy * pixelStep, true);
                 return Clutter.EVENT_STOP;
             }
@@ -294,8 +294,6 @@ class AppSwitcherPopup extends St.Widget {
         if (windows.length === 0)
             return false;
 
-        this._scrubAccumX = 0;
-        this._scrubAccumY = 0;
         this._modifierMask = modifierMask;
 
         const monitor = Main.layoutManager.currentMonitor || Main.layoutManager.primaryMonitor;
@@ -519,14 +517,17 @@ class AppSwitcherPopup extends St.Widget {
     }
 
     resetScrubAccumulators() {
-        this._scrubAccumX = 0;
-        this._scrubAccumY = 0;
+        const activeCard = this._cards[this._selectedIndex];
+        if (activeCard) {
+            this._virtualX = activeCard.centerX;
+            this._virtualY = activeCard.centerY;
+        }
     }
 
     /**
-     * Handles continuous 2D touchpad scrubbing / smooth scrolling deltas (dx, dy).
-     * Both pans the 2D viewport and steps card selection horizontally and vertically,
-     * with axis-dominant damping so slight finger wobble doesn't jump rows unexpectedly.
+     * Handles continuous direction-agnostic 2D touchpad scrubbing / smooth scrolling.
+     * Moves a virtual 2D pointer uniformly across X, Y, diagonals, and circles so all
+     * directions feel identical without artificial row/column assumptions.
      *
      * @param {number} dx Horizontal delta
      * @param {number} dy Vertical delta
@@ -537,41 +538,33 @@ class AppSwitcherPopup extends St.Widget {
             return;
 
         const sensitivity = this._settings.get_double(SettingsKey.SWIPE_SENSITIVITY);
-        let scaledDx = dx * sensitivity;
-        let scaledDy = dy * sensitivity;
-
-        if (!directScroll) {
-            const absX = Math.abs(scaledDx);
-            const absY = Math.abs(scaledDy);
-            if (absX > absY * 1.8)
-                scaledDy *= 0.3;
-            else if (absY > absX * 1.8)
-                scaledDx *= 0.3;
-        }
 
         if (directScroll && (this._maxScrollX > 0 || this._maxScrollY > 0))
-            this.panViewport(scaledDx, scaledDy, false);
+            this.panViewport(dx * sensitivity * LayoutMetrics.SCRUB_CURSOR_SPEED, dy * sensitivity * LayoutMetrics.SCRUB_CURSOR_SPEED, false);
 
-        this._scrubAccumX += scaledDx;
-        this._scrubAccumY += scaledDy;
+        const step = LayoutMetrics.SCRUB_CURSOR_SPEED;
+        this._virtualX = Math.max(0, Math.min(this._canvasWidth, this._virtualX + dx * sensitivity * step));
+        this._virtualY = Math.max(0, Math.min(this._canvasHeight, this._virtualY + dy * sensitivity * step));
 
-        const stepX = LayoutMetrics.SCRUB_STEP_X_PX;
-        const stepY = LayoutMetrics.SCRUB_STEP_Y_PX;
+        let bestIdx = this._selectedIndex;
+        let bestDistSq = Infinity;
 
-        while (Math.abs(this._scrubAccumX) >= stepX) {
-            const dirX = this._scrubAccumX > 0 ? 1 : -1;
-            this._scrubAccumX -= dirX * stepX;
-            this.moveHorizontal(dirX, false);
+        for (let i = 0; i < this._cards.length; i++) {
+            const c = this._cards[i];
+            const clampedX = Math.max(c.gridX, Math.min(c.gridX + c.cardWidth, this._virtualX));
+            const clampedY = Math.max(c.gridY, Math.min(c.gridY + c.cardHeight, this._virtualY));
+            const ddx = this._virtualX - clampedX;
+            const ddy = this._virtualY - clampedY;
+            const distSq = ddx * ddx + ddy * ddy;
+
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                bestIdx = i;
+            }
         }
 
-        while (Math.abs(this._scrubAccumY) >= stepY) {
-            const dirY = this._scrubAccumY > 0 ? 1 : -1;
-            this._scrubAccumY -= dirY * stepY;
-            if (this._rows.length > 1)
-                this.moveVertical(dirY, false);
-            else
-                this.moveHorizontal(dirY, false);
-        }
+        if (bestIdx !== this._selectedIndex)
+            this._selectIndex(bestIdx, true, false);
     }
 
     /**
@@ -671,7 +664,7 @@ class AppSwitcherPopup extends St.Widget {
      * @param {number} index
      * @param {boolean} [animateScroll=true]
      */
-    _selectIndex(index, animateScroll = true) {
+    _selectIndex(index, animateScroll = true, syncVirtualCursor = true) {
         if (this._cards.length === 0)
             return;
 
@@ -682,8 +675,13 @@ class AppSwitcherPopup extends St.Widget {
             this._cards[i].setSelected(i === clamped);
 
         const activeCard = this._cards[clamped];
-        if (activeCard)
+        if (activeCard) {
+            if (syncVirtualCursor) {
+                this._virtualX = activeCard.centerX;
+                this._virtualY = activeCard.centerY;
+            }
             this._ensureCardVisible(activeCard, animateScroll);
+        }
     }
 
     /**

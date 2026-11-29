@@ -37,8 +37,7 @@ export const Timing = Object.freeze({
 export const LayoutMetrics = Object.freeze({
     DIRECTION_LOCK_THRESHOLD_PX: 10,
     VERTICAL_ACTION_THRESHOLD_PX: 26,
-    SCRUB_STEP_X_PX: 44,
-    SCRUB_STEP_Y_PX: 52,
+    SCRUB_CURSOR_SPEED: 5.2,
     CARD_MIN_WIDTH: 170,
     CARD_MAX_WIDTH: 400,
     CARD_HEADER_HEIGHT: 30,
