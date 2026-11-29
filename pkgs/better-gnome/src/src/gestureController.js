@@ -207,7 +207,7 @@ export class GestureController {
     }
 
     _handleThreeFingerUpdate(event) {
-        const [dx, dy] = event.get_gesture_motion_delta();
+        const [dx, dy] = event.get_gesture_motion_delta_unaccelerated();
 
         // If already locked to the 2D App Switcher, feed both horizontal (dx) and
         // vertical (dy) motion directly into the switcher's 2D grid controller.

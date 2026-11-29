@@ -78,11 +78,19 @@ class AppSwitcherPopup extends St.Widget {
     }
 
     _buildContainerUI() {
+        this._blurEffect = new Shell.BlurEffect({
+            name: 'bg-blur',
+            mode: Shell.BlurMode.BACKGROUND,
+            radius: 14,
+            brightness: 0.9,
+        });
+
         this._container = new St.BoxLayout({
             style_class: 'bg-switcher-container',
             orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
             pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
+            effect: this._blurEffect,
         });
         // Prevent clicks inside the container from closing the backdrop
         this._container.connect('button-press-event', () => Clutter.EVENT_STOP);
@@ -293,6 +301,11 @@ class AppSwitcherPopup extends St.Widget {
         const monitor = Main.layoutManager.currentMonitor || Main.layoutManager.primaryMonitor;
         this.set_position(monitor.x, monitor.y);
         this.set_size(monitor.width, monitor.height);
+
+        if (this._blurEffect) {
+            const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+            this._blurEffect.radius = 14 * scaleFactor;
+        }
 
         this._populateGrid(windows, monitor);
 
@@ -531,9 +544,9 @@ class AppSwitcherPopup extends St.Widget {
             const absX = Math.abs(scaledDx);
             const absY = Math.abs(scaledDy);
             if (absX > absY * 1.8)
-                scaledDy *= 0.25;
+                scaledDy *= 0.3;
             else if (absY > absX * 1.8)
-                scaledDx *= 0.25;
+                scaledDx *= 0.3;
         }
 
         if (directScroll && (this._maxScrollX > 0 || this._maxScrollY > 0))

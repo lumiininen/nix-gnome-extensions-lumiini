@@ -6,20 +6,20 @@
     background-color: rgba(0, 0, 0, 0.24);
 }
 
-/* Main Floating Switcher Panel (Windows 11 Mica-like Translucent Surface) */
+/* Main Floating Switcher Panel (GTK4/Adwaita Dark Frosted Surface) */
 .bg-switcher-container {
-    background-color: rgba(30, 32, 38, 0.86);
+    background-color: rgba(34, 34, 38, 0.76);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 16px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+    border-radius: 12px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
 }
 
 .bg-switcher-viewport-overlay {
-    border-radius: 16px;
+    border-radius: 12px;
 }
 
 .bg-switcher-viewport {
-    border-radius: 16px;
+    border-radius: 12px;
 }
 
 /* Individual Window Card (clean floating Windows 10/11 tile + accent focus ring) */
