@@ -49,13 +49,15 @@ class WindowCard extends St.Button {
         const frameRect = metaWindow.get_frame_rect();
         const rawAspect =
             frameRect.height > 0 ? frameRect.width / frameRect.height : 16 / 10;
-        this.cardWidth = Math.round(
+        this._thumbWidth = Math.round(
             Math.max(
                 LayoutMetrics.CARD_MIN_WIDTH,
                 Math.min(LayoutMetrics.CARD_MAX_WIDTH, thumbnailHeight * rawAspect)
             )
         );
-        this.cardHeight = thumbnailHeight + LayoutMetrics.CARD_HEADER_HEIGHT;
+        // Reserve 2.5px border + 4px padding on each side (13px, rounded to 14) and 4px spacing
+        this.cardWidth = this._thumbWidth + 14;
+        this.cardHeight = thumbnailHeight + LayoutMetrics.CARD_HEADER_HEIGHT + 18;
 
         this.set_size(this.cardWidth, this.cardHeight);
 
@@ -129,7 +131,7 @@ class WindowCard extends St.Button {
             x_expand: true,
             y_expand: true,
             clip_to_allocation: true,
-            width: this.cardWidth,
+            width: this._thumbWidth,
             height: this._thumbnailHeight,
         });
 
@@ -153,7 +155,7 @@ class WindowCard extends St.Button {
             const sourceW = actorW > 0 ? actorW : frameRect.width;
             const sourceH = actorH > 0 ? actorH : frameRect.height;
 
-            const scaleX = this.cardWidth / sourceW;
+            const scaleX = this._thumbWidth / sourceW;
             const scaleY = this._thumbnailHeight / sourceH;
             const scale = Math.min(scaleX, scaleY);
 

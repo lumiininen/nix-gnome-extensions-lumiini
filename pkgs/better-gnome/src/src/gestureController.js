@@ -229,7 +229,11 @@ export class GestureController {
                 this._axisLock = GestureAxisLock.HORIZONTAL_SWITCHER;
                 this._suppressOverviewSwipeTracker();
 
-                const initialOffset = this._accumDx > 0 ? 1 : -1;
+                const focusedWindow = global.display.focus_window;
+                const hasFocusedWindow = Boolean(focusedWindow && !focusedWindow.minimized);
+                const initialOffset = this._accumDx > 0
+                    ? (hasFocusedWindow ? 1 : 0)
+                    : -1;
                 const opened = this._appSwitcher.open({
                     grabModal: false,
                     initialSelectionOffset: initialOffset,

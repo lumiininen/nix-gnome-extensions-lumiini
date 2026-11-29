@@ -1,56 +1,58 @@
 /* ==========================================================================
-   Better GNOME — Windows 11 2D Switcher with Native GNOME 50 Adwaita Styling
+   Better GNOME — Windows 10/11 2D Switcher with Native GNOME 50 Adwaita Styling
    ========================================================================== */
 
 .bg-switcher-backdrop {
-    background-color: rgba(0, 0, 0, 0.28);
+    background-color: rgba(0, 0, 0, 0.24);
 }
 
-/* Main Floating Switcher Panel (Windows 11 Mica-like Dark Surface) */
+/* Main Floating Switcher Panel (Windows 11 Mica-like Translucent Surface) */
 .bg-switcher-container {
-    background-color: rgba(28, 28, 32, 0.88);
+    background-color: rgba(30, 32, 38, 0.86);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 18px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
 }
 
 .bg-switcher-viewport-overlay {
-    border-radius: 18px 18px 0 0;
+    border-radius: 16px;
 }
 
 .bg-switcher-viewport {
-    border-radius: 18px 18px 0 0;
+    border-radius: 16px;
 }
 
-/* Individual Window Card (minimal Windows 11 tile + crisp focus ring) */
+/* Individual Window Card (clean floating Windows 10/11 tile + accent focus ring) */
 .bg-switcher-card {
-    background-color: rgba(255, 255, 255, 0.03);
+    background-color: transparent;
     border: 2.5px solid transparent;
     border-radius: 12px;
+    padding: 4px;
     transition-duration: 100ms;
 }
 
 .bg-switcher-card:hover {
-    background-color: rgba(255, 255, 255, 0.07);
+    background-color: rgba(255, 255, 255, 0.06);
     border-color: rgba(255, 255, 255, 0.22);
 }
 
-/* Selected Card: Windows 11-style crisp accent focus ring */
+/* Selected Card: Windows 11-style crisp accent focus ring around header + preview */
 .bg-switcher-card.selected {
     border: 2.5px solid -st-accent-color;
-    background-color: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    background-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .bg-switcher-card-box {
-    border-radius: 9.5px;
+    border-radius: 8px;
+    spacing: 4px;
 }
 
 /* Compact Card Header: [16px App Icon] [Title] [Hover-only Close Button] */
 .bg-switcher-card-header {
     background-color: transparent;
-    padding: 0 8px;
-    spacing: 7px;
+    padding: 0 4px;
+    spacing: 6px;
 }
 
 .bg-switcher-card-icon {
@@ -58,33 +60,33 @@
 }
 
 .bg-switcher-card-title {
-    color: rgba(255, 255, 255, 0.92);
+    color: rgba(255, 255, 255, 0.94);
     font-weight: 500;
     font-size: 12.5px;
 }
 
 .bg-switcher-card-close {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     border-radius: 6px;
-    color: rgba(255, 255, 255, 0.72);
-    background-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.78);
+    background-color: rgba(255, 255, 255, 0.10);
     transition-duration: 100ms;
 }
 
 .bg-switcher-card-close:hover {
     color: #ffffff;
-    background-color: rgba(224, 27, 36, 0.9);
+    background-color: rgba(224, 27, 36, 0.92);
 }
 
 /* Live Window Thumbnail Area */
 .bg-switcher-card-thumbnail {
-    background-color: rgba(14, 14, 17, 0.65);
+    background-color: rgba(12, 12, 15, 0.45);
     border-radius: 8px;
 }
 
 .bg-switcher-card-fallback {
-    background-color: rgba(255, 255, 255, 0.03);
+    background-color: rgba(255, 255, 255, 0.04);
 }
 
 /* 2D Scrollbar Indicators (Horizontal & Vertical Pill Scrollbars) */
@@ -97,23 +99,4 @@
 .bg-switcher-scrollbar-thumb {
     background-color: rgba(255, 255, 255, 0.45);
     border-radius: 99px;
-}
-
-/* Bottom Minimal Metadata Footer */
-.bg-switcher-footer {
-    height: 32px;
-    padding: 0 20px 6px 20px;
-    spacing: 12px;
-}
-
-.bg-switcher-footer-label {
-    color: rgba(255, 255, 255, 0.82);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.bg-switcher-footer-hint {
-    color: rgba(255, 255, 255, 0.45);
-    font-size: 11.5px;
-    font-weight: 500;
 }

@@ -2,7 +2,6 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
-import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -132,29 +131,6 @@ class AppSwitcherPopup extends St.Widget {
         });
         this._vScrollbarTrack.add_child(this._vScrollbarThumb);
         this._viewportOverlay.add_child(this._vScrollbarTrack);
-
-        // Subtle footer with selected window app/workspace metadata & navigation hint
-        this._footerBox = new St.BoxLayout({
-            style_class: 'bg-switcher-footer',
-            orientation: Clutter.Orientation.HORIZONTAL,
-            x_expand: true,
-        });
-        this._footerAppLabel = new St.Label({
-            style_class: 'bg-switcher-footer-label',
-            text: '',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this._footerAppLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-
-        this._footerHintLabel = new St.Label({
-            style_class: 'bg-switcher-footer-hint',
-            text: '',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this._footerBox.add_child(this._footerAppLabel);
-        this._footerBox.add_child(this._footerHintLabel);
-        this._container.add_child(this._footerBox);
     }
 
     _bindEvents() {
@@ -472,7 +448,8 @@ class AppSwitcherPopup extends St.Widget {
             Math.max(0, row.length - 1) * gap
         );
         const maxRowWidth = Math.max(...rowWidths, 0);
-        const rowHeight = thumbnailHeight + LayoutMetrics.CARD_HEADER_HEIGHT;
+        const rowHeight = this._cards[0]?.cardHeight ??
+            (thumbnailHeight + LayoutMetrics.CARD_HEADER_HEIGHT);
 
         this._canvasWidth = maxRowWidth + pad * 2;
         this._canvasHeight =
@@ -517,9 +494,8 @@ class AppSwitcherPopup extends St.Widget {
         this._canvas.set_position(0, 0);
 
         // Center the switcher container on the monitor
-        const footerHeight = 32;
         const containerW = this._viewportWidth;
-        const containerH = this._viewportHeight + footerHeight;
+        const containerH = this._viewportHeight;
         this._container.set_size(containerW, containerH);
         this._container.set_position(
             Math.round((monitor.width - containerW) / 2),
@@ -693,10 +669,8 @@ class AppSwitcherPopup extends St.Widget {
             this._cards[i].setSelected(i === clamped);
 
         const activeCard = this._cards[clamped];
-        if (activeCard) {
+        if (activeCard)
             this._ensureCardVisible(activeCard, animateScroll);
-            this._updateFooter(activeCard);
-        }
     }
 
     /**
@@ -795,23 +769,6 @@ class AppSwitcherPopup extends St.Widget {
         } else {
             this._vScrollbarTrack.visible = false;
         }
-    }
-
-    /**
-     * Updates the bottom GNOME status bar with app name, workspace badge, and grid position.
-     *
-     * @param {WindowCard} card
-     */
-    _updateFooter(card) {
-        const appName = card.app ? card.app.get_name() : 'Application';
-        const title = card.metaWindow.get_title();
-        const ws = card.metaWindow.get_workspace();
-        const wsText = ws ? `Workspace ${ws.index() + 1}` : 'All Workspaces';
-        this._footerAppLabel.text = title && title !== appName
-            ? `${appName}  —  ${title}`
-            : appName;
-        this._footerHintLabel.text =
-            `${wsText}  •  ${this._selectedIndex + 1} / ${this._cards.length}`;
     }
 
     _removeCardFromGrid(card) {
