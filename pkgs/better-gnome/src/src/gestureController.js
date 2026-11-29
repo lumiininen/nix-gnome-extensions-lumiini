@@ -229,14 +229,9 @@ export class GestureController {
                 this._axisLock = GestureAxisLock.HORIZONTAL_SWITCHER;
                 this._suppressOverviewSwipeTracker();
 
-                const focusedWindow = global.display.focus_window;
-                const hasFocusedWindow = Boolean(focusedWindow && !focusedWindow.minimized);
-                const initialOffset = this._accumDx > 0
-                    ? (hasFocusedWindow ? 1 : 0)
-                    : -1;
                 const opened = this._appSwitcher.open({
                     grabModal: false,
-                    initialSelectionOffset: initialOffset,
+                    initialSelectionOffset: this._getInitialSelectionOffset(this._accumDx > 0),
                 });
 
                 if (!opened) {
@@ -386,15 +381,25 @@ export class GestureController {
         this._altTabOverridden = false;
     }
 
+    _getInitialSelectionOffset(forward) {
+        if (!forward)
+            return -1;
+        const focusedWindow = global.display.focus_window;
+        const hasFocusedWindow = Boolean(focusedWindow && !focusedWindow.minimized);
+        return hasFocusedWindow ? 1 : 0;
+    }
+
     _onAltTabTriggered(_display, _window, _event, binding) {
         const backward = binding.get_name().endsWith('-backward');
         if (!this._appSwitcher.isOpen) {
             this._suppressOverviewSwipeTracker();
-            this._appSwitcher.open({
+            const opened = this._appSwitcher.open({
                 grabModal: true,
-                initialSelectionOffset: backward ? -1 : 1,
+                initialSelectionOffset: this._getInitialSelectionOffset(!backward),
                 modifierMask: primaryModifier(binding.get_mask()),
             });
+            if (!opened)
+                this._restoreOverviewSwipeTracker();
         } else {
             this._appSwitcher.moveHorizontal(backward ? -1 : 1, true);
         }

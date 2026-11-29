@@ -49,7 +49,7 @@
     </key>
 
     <key name="override-alt-tab" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Also use the 2D thumbnail switcher for Alt+Tab</summary>
       <description>When enabled, pressing Alt+Tab opens this Windows-style 2D GNOME switcher instead of the default switcher.</description>
     </key>
