@@ -6,6 +6,10 @@ import St from 'gi://St';
 
 import {EntryType, SettingsKey, Timing} from './constants.js';
 
+// Guard GNOME Shell's JS heap & disk against accidentally huge clipboard payloads
+const MAX_TEXT_CHARS = 512 * 1024;
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+
 function replaceFileBytesAsync(file, bytes) {
     return new Promise((resolve, reject) => {
         file.replace_contents_bytes_async(
@@ -362,6 +366,8 @@ export class ClipboardManager {
         this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
             if (!this._enabled || seq !== this._captureSeq || !text || text.length === 0)
                 return;
+            if (text.length > MAX_TEXT_CHARS)
+                return;
             this._recordText(text);
         });
     }
@@ -375,6 +381,8 @@ export class ClipboardManager {
                 return false;
             const rawData = bytesToUint8Array(bytes);
             if (rawData && rawData.length > 0) {
+                if (rawData.length > MAX_IMAGE_BYTES)
+                    return false;
                 const ok = await this._recordImage(bytes, rawData, spec);
                 if (ok)
                     return true;

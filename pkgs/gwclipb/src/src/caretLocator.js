@@ -1,4 +1,5 @@
 import Atspi from 'gi://Atspi';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Mtk from 'gi://Mtk';
 import St from 'gi://St';
@@ -138,7 +139,16 @@ export class CaretLocator {
     }
 
     _initAtspiTracking() {
+        // Only register global AT-SPI listeners if accessibility is already enabled,
+        // avoiding synchronous 250ms AT-SPI D-Bus queries in normal desktop sessions.
         try {
+            const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+            if (!iface.get_boolean('toolkit-accessibility')) {
+                this._caretTracker = null;
+                this._caretSignals = [];
+                return;
+            }
+
             this._caretTracker = new FocusCaretTracker.FocusCaretTracker();
             this._caretSignals = [
                 this._caretTracker.connect('caret-moved', (_caller, event) => {

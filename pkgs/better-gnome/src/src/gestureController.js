@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -153,6 +154,11 @@ export class GestureController {
      */
     _onTouchpadEvent(event) {
         if (event.type() !== Clutter.EventType.TOUCHPAD_SWIPE)
+            return Clutter.EVENT_PROPAGATE;
+
+        // Avoid interfering while the user is actively moving/resizing a window
+        const grabOp = global.display.get_grab_op?.();
+        if (grabOp !== undefined && grabOp !== Meta.GrabOp.NONE && !this._appSwitcher.isOpen)
             return Clutter.EVENT_PROPAGATE;
 
         const fingerCount = event.get_touchpad_gesture_finger_count();

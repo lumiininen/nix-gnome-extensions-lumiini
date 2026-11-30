@@ -15,6 +15,26 @@ function cloneRect(r) {
     return {x: r.x, y: r.y, width: r.width, height: r.height};
 }
 
+function safeMoveResizeFrame(win, rect) {
+    if (!win || !win.get_compositor_private() || win.is_fullscreen?.())
+        return;
+    if (!rect || !Number.isFinite(rect.x) || !Number.isFinite(rect.y) ||
+        !Number.isFinite(rect.width) || !Number.isFinite(rect.height) ||
+        rect.width < 1 || rect.height < 1)
+        return;
+    try {
+        win.move_resize_frame(
+            true,
+            Math.round(rect.x),
+            Math.round(rect.y),
+            Math.round(rect.width),
+            Math.round(rect.height)
+        );
+    } catch {
+        // Ignore transient Mutter geometry errors if window is closing
+    }
+}
+
 function spansOverlap(aStart, aEnd, bStart, bEnd, minOverlap = 12) {
     return Math.min(aEnd, bEnd) - Math.max(aStart, bStart) >= minOverlap;
 }
@@ -53,6 +73,10 @@ export class SnapManager {
         return this._snapped.get(win) || null;
     }
 
+    hasResizeSession() {
+        return this._resizeSession !== null;
+    }
+
     getGap() {
         return this._settings.get_int(SettingsKey.WINDOW_GAP);
     }
@@ -76,10 +100,13 @@ export class SnapManager {
     _ensureTracked(win, zoneId, monitorIndex, restoreRect, rect) {
         let entry = this._snapped.get(win);
         if (!entry) {
+            let newEntry = null;
             const unmanagedId = win.connect('unmanaged', () => {
+                if (newEntry)
+                    newEntry.unmanagedId = 0;
                 this._removeEntry(win);
             });
-            entry = {
+            newEntry = {
                 zoneId,
                 monitorIndex,
                 workspace: win.get_workspace(),
@@ -87,6 +114,7 @@ export class SnapManager {
                 rect,
                 unmanagedId,
             };
+            entry = newEntry;
             this._snapped.set(win, entry);
         } else {
             entry.zoneId = zoneId;
@@ -144,7 +172,7 @@ export class SnapManager {
         if (win.minimized)
             win.unminimize();
 
-        win.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
+        safeMoveResizeFrame(win, rect);
         this._ensureTracked(win, zone.id, monitorIndex, restoreRect, cloneRect(rect));
 
         // Follow-up frame ensure for Wayland clients unmaximizing asynchronously
@@ -152,7 +180,7 @@ export class SnapManager {
             const id = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 45, () => {
                 this._settleTimeoutIds.delete(id);
                 if (this._snapped.has(win) && win.get_compositor_private())
-                    win.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
+                    safeMoveResizeFrame(win, rect);
             });
             this._settleTimeoutIds.add(id);
         }
@@ -200,7 +228,12 @@ export class SnapManager {
             targetY = Math.max(workArea.y, Math.round(pointerY - 18));
         }
 
-        win.move_resize_frame(true, targetX, targetY, restoreRect.width, restoreRect.height);
+        safeMoveResizeFrame(win, {
+            x: targetX,
+            y: targetY,
+            width: restoreRect.width,
+            height: restoreRect.height,
+        });
         return true;
     }
 
@@ -449,10 +482,14 @@ export class SnapManager {
         }
 
         for (const {cand, rect} of targetUpdates.values()) {
+            if (!cand.win.get_compositor_private() || cand.win.is_fullscreen?.())
+                continue;
+            if (typeof cand.win.allows_resize === 'function' && !cand.win.allows_resize())
+                continue;
             const live = cand.win.get_frame_rect();
             if (live.x !== rect.x || live.y !== rect.y ||
                 live.width !== rect.width || live.height !== rect.height) {
-                cand.win.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
+                safeMoveResizeFrame(cand.win, rect);
                 cand.entry.rect = cloneRect(rect);
             }
         }

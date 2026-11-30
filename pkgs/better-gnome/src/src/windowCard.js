@@ -283,7 +283,19 @@ class WindowCard extends St.BoxLayout {
                 this._titleLabel.text = this.metaWindow.get_title() || '';
         });
 
+        this._unmanagedId = this.metaWindow.connect('unmanaged', () => {
+            if (this._titleChangedId && this.metaWindow) {
+                this.metaWindow.disconnect(this._titleChangedId);
+                this._titleChangedId = 0;
+            }
+            this._unmanagedId = 0;
+        });
+
         this.connect('destroy', () => {
+            if (this._unmanagedId && this.metaWindow) {
+                this.metaWindow.disconnect(this._unmanagedId);
+                this._unmanagedId = 0;
+            }
             if (this._titleChangedId && this.metaWindow) {
                 this.metaWindow.disconnect(this._titleChangedId);
                 this._titleChangedId = 0;

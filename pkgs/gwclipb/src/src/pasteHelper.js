@@ -79,32 +79,40 @@ export class PasteHelper {
     }
 
     _performPaste() {
+        const pressedKeys = [];
+        let vkbd = null;
         try {
-            const vkbd = this._ensureVirtualKeyboard();
+            vkbd = this._ensureVirtualKeyboard();
             const useShift = this._isTerminalFocused();
             let t = GLib.get_monotonic_time();
 
             vkbd.notify_keyval(t, Clutter.KEY_Control_L, Clutter.KeyState.PRESSED);
+            pressedKeys.push(Clutter.KEY_Control_L);
             t += 1000;
 
             if (useShift) {
                 vkbd.notify_keyval(t, Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+                pressedKeys.push(Clutter.KEY_Shift_L);
                 t += 1000;
             }
 
             vkbd.notify_keyval(t, Clutter.KEY_v, Clutter.KeyState.PRESSED);
+            pressedKeys.push(Clutter.KEY_v);
             t += 1000;
-            vkbd.notify_keyval(t, Clutter.KEY_v, Clutter.KeyState.RELEASED);
-            t += 1000;
-
-            if (useShift) {
-                vkbd.notify_keyval(t, Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
-                t += 1000;
-            }
-
-            vkbd.notify_keyval(t, Clutter.KEY_Control_L, Clutter.KeyState.RELEASED);
         } catch (e) {
             console.error(`GWClipb: auto-paste failed: ${e.message}`);
+        } finally {
+            if (vkbd && pressedKeys.length > 0) {
+                let t = GLib.get_monotonic_time() + 1000;
+                for (let i = pressedKeys.length - 1; i >= 0; i--) {
+                    try {
+                        vkbd.notify_keyval(t, pressedKeys[i], Clutter.KeyState.RELEASED);
+                        t += 1000;
+                    } catch {
+                        // Ensure remaining modifiers still release
+                    }
+                }
+            }
         }
     }
 

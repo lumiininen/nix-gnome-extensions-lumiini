@@ -297,6 +297,10 @@ export default class GwsnapExtension extends Extension {
     _startResizePoll() {
         this._stopResizePoll();
         this._resizePollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Timing.RESIZE_POLL_MS, () => {
+            if (!this._snapManager?.hasResizeSession()) {
+                this._resizePollId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
             this._snapManager.updateResizeSession();
             return GLib.SOURCE_CONTINUE;
         });

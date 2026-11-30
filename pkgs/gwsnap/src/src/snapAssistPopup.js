@@ -86,6 +86,12 @@ class SnapAssistPopup extends St.Widget {
             return Clutter.EVENT_PROPAGATE;
         });
 
+        Main.layoutManager.connectObject(
+            'system-modal-opened',
+            () => this.close(),
+            this
+        );
+
         Main.layoutManager.uiGroup.add_child(this);
     }
 
@@ -217,14 +223,21 @@ class SnapAssistPopup extends St.Widget {
             const sw = Math.max(1, Math.round(aw * scale));
             const sh = Math.max(1, Math.round(ah * scale));
             const clone = new Clutter.Clone({source: actor, width: sw, height: sh, reactive: false});
-            const destroyId = actor.connect('destroy', () => {
+            let liveActor = actor;
+            let destroyId = liveActor.connect('destroy', () => {
                 clone.source = null;
+                destroyId = 0;
+                liveActor = null;
             });
             card.connect('destroy', () => {
-                try {
-                    actor.disconnect(destroyId);
-                } catch {
-                    // Actor already destroyed
+                if (destroyId && liveActor) {
+                    try {
+                        liveActor.disconnect(destroyId);
+                    } catch {
+                        // Actor already disposed
+                    }
+                    destroyId = 0;
+                    liveActor = null;
                 }
             });
             thumbBin.set_child(clone);
@@ -305,6 +318,7 @@ class SnapAssistPopup extends St.Widget {
 
     destroy() {
         this._isOpen = false;
+        Main.layoutManager.disconnectObject(this);
         this._releaseModal();
         this._grid?.destroy_all_children();
         this._windowTracker = null;
