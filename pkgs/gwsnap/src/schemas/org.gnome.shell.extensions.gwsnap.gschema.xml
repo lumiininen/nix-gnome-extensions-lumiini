@@ -35,6 +35,12 @@
       <description>Dragging a shared border of a snapped window resizes adjacent snapped halves or quarters together without overlaps.</description>
     </key>
 
+    <key name="square-tiled-windows" type="b">
+      <default>false</default>
+      <summary>Turn off rounded corners when tiled</summary>
+      <description>Disables compositor rounded-corner effects and preview rounding on snapped/tiled windows.</description>
+    </key>
+
     <key name="keyboard-tiling" type="b">
       <default>true</default>
       <summary>Enable Super+Arrow window snapping shortcuts</summary>

@@ -92,9 +92,14 @@ export class SnapOverlay {
         Main.layoutManager.uiGroup.add_child(this._barPanel);
     }
 
-    showPreview(rect, initialStartRect = null) {
+    showPreview(rect, initialStartRect = null, squareCorners = false) {
         if (!rect)
             return;
+
+        if (squareCorners)
+            this._preview.add_style_class_name('square');
+        else
+            this._preview.remove_style_class_name('square');
 
         if (this._previewVisible && sameRect(this._previewRect, rect))
             return;
@@ -237,6 +242,21 @@ export class SnapOverlay {
         this._activeBarZone?.remove_style_class_name('active');
         this._activeBarZone = actor;
         this._activeBarZone?.add_style_class_name('active');
+    }
+
+    hideImmediate() {
+        this._previewVisible = false;
+        this._previewRect = null;
+        this._preview.remove_all_transitions();
+        this._preview.opacity = 0;
+        this._preview.visible = false;
+
+        this._setActiveBarZone(null);
+        this._barVisible = false;
+        this._barRect = null;
+        this._barPanel.remove_all_transitions();
+        this._barPanel.opacity = 0;
+        this._barPanel.visible = false;
     }
 
     hideAll() {

@@ -101,6 +101,13 @@ export default class GwsnapPreferences extends ExtensionPreferences {
         settings.bind(SettingsKey.LINKED_RESIZING, linkedResizeRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         featuresGroup.add(linkedResizeRow);
 
+        const squareTiledRow = new Adw.SwitchRow({
+            title: 'Turn Off Rounded Corners When Tiled',
+            subtitle: 'Disables compositor rounded-corner effects and preview rounding on snapped windows',
+        });
+        settings.bind(SettingsKey.SQUARE_TILED_WINDOWS, squareTiledRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        featuresGroup.add(squareTiledRow);
+
         const gapRow = new Adw.SpinRow({
             title: 'Window Gap (px)',
             subtitle: 'Space between snapped windows and screen edges (0 for seamless touching)',

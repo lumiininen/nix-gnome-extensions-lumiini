@@ -63,10 +63,15 @@ function getResizeEdgesForGrabOp(grabOp) {
 export class SnapManager {
     constructor(settings) {
         this._settings = settings;
-        /** @type {Map<Meta.Window, {zoneId: string, monitorIndex: number, workspace: Meta.Workspace, restoreRect: object, rect: object, unmanagedId: number}>} */
+        /** @type {Map<Meta.Window, {zone: object, zoneId: string, monitorIndex: number, workspace: Meta.Workspace, restoreRect: object, rect: object, unmanagedId: number, disabledEffects: Array<object>}>} */
         this._snapped = new Map();
         this._settleTimeoutIds = new Set();
         this._resizeSession = null;
+
+        this._squareSettingId = this._settings.connect(
+            `changed::${SettingsKey.SQUARE_TILED_WINDOWS}`,
+            () => this._syncAllSnappedCorners()
+        );
     }
 
     getSnapState(win) {
@@ -97,7 +102,7 @@ export class SnapManager {
         return Main.layoutManager.currentMonitor?.index ?? Main.layoutManager.primaryIndex;
     }
 
-    _ensureTracked(win, zoneId, monitorIndex, restoreRect, rect) {
+    _ensureTracked(win, zone, monitorIndex, restoreRect, rect) {
         let entry = this._snapped.get(win);
         if (!entry) {
             let newEntry = null;
@@ -107,23 +112,27 @@ export class SnapManager {
                 this._removeEntry(win);
             });
             newEntry = {
-                zoneId,
+                zone,
+                zoneId: zone.id,
                 monitorIndex,
                 workspace: win.get_workspace(),
                 restoreRect,
                 rect,
                 unmanagedId,
+                disabledEffects: [],
             };
             entry = newEntry;
             this._snapped.set(win, entry);
         } else {
-            entry.zoneId = zoneId;
+            entry.zone = zone;
+            entry.zoneId = zone.id;
             entry.monitorIndex = monitorIndex;
             entry.workspace = win.get_workspace();
             entry.rect = rect;
             if (!entry.restoreRect && restoreRect)
                 entry.restoreRect = restoreRect;
         }
+        this._applyCornerPreference(win, entry);
         return entry;
     }
 
@@ -131,6 +140,7 @@ export class SnapManager {
         const entry = this._snapped.get(win);
         if (!entry)
             return;
+        this._restoreWindowCorners(entry);
         if (entry.unmanagedId) {
             try {
                 win.disconnect(entry.unmanagedId);
@@ -141,8 +151,83 @@ export class SnapManager {
         this._snapped.delete(win);
     }
 
+    _applyCornerPreference(win, entry) {
+        const shouldSquare = this._settings?.get_boolean(SettingsKey.SQUARE_TILED_WINDOWS);
+        if (!shouldSquare) {
+            this._restoreWindowCorners(entry);
+            return;
+        }
+
+        const actor = win.get_compositor_private();
+        if (!actor || typeof actor.get_effects !== 'function')
+            return;
+
+        for (const effect of actor.get_effects()) {
+            if (!effect || !effect.enabled)
+                continue;
+            const label = `${effect.name || ''} ${effect.constructor?.name || ''}`.toLowerCase();
+            if (label.includes('round')) {
+                effect.enabled = false;
+                entry.disabledEffects.push(effect);
+            }
+        }
+    }
+
+    _restoreWindowCorners(entry) {
+        if (!entry?.disabledEffects || entry.disabledEffects.length === 0)
+            return;
+        for (const effect of entry.disabledEffects) {
+            try {
+                effect.enabled = true;
+            } catch {
+                // Effect may have been destroyed with actor
+            }
+        }
+        entry.disabledEffects = [];
+    }
+
+    _syncAllSnappedCorners() {
+        for (const [win, entry] of this._snapped.entries())
+            this._applyCornerPreference(win, entry);
+    }
+
     /**
-     * Snaps `win` into the given zone on `monitorIndex`, preserving its pre-snap bounds.
+     * Returns live {zone, rect} pairs for other snapped windows on `monitorIndex` & `workspace`.
+     */
+    getSnappedSiblings(monitorIndex, workspace, excludeWindow = null) {
+        const siblings = [];
+        for (const [win, entry] of this._snapped.entries()) {
+            if (win === excludeWindow)
+                continue;
+            if (!win.get_compositor_private() || win.minimized || isWindowMaximized(win))
+                continue;
+            if (entry.monitorIndex === monitorIndex && entry.workspace === workspace && entry.zone)
+                siblings.push({zone: entry.zone, rect: cloneRect(win.get_frame_rect())});
+        }
+        return siblings;
+    }
+
+    computeZoneRectForWindow(win, zone, monitorIndex) {
+        const workArea = this.getWorkArea(monitorIndex);
+        const workspace = win?.get_workspace?.() ?? global.workspace_manager.get_active_workspace();
+        const siblings = this.getSnappedSiblings(monitorIndex, workspace, win);
+        return computeZoneRect(zone, workArea, this.getGap(), siblings);
+    }
+
+    reapplyCurrentSnap(win) {
+        const entry = this._snapped.get(win);
+        if (!entry || !win.get_compositor_private())
+            return false;
+        if (entry.zone?.isMaximize)
+            setWindowMaximized(win, true);
+        else
+            safeMoveResizeFrame(win, entry.rect);
+        return true;
+    }
+
+    /**
+     * Snaps `win` into the given zone on `monitorIndex`, preserving its pre-snap bounds
+     * and adapting cleanly to any resized split lines on the active monitor/workspace.
      *
      * @returns {{rect: object, monitorIndex: number} | null}
      */
@@ -156,15 +241,14 @@ export class SnapManager {
             (!wasMaximized ? cloneRect(win.get_frame_rect()) : null);
 
         if (zone.isMaximize) {
-            this._ensureTracked(win, zone.id, monitorIndex, restoreRect, this.getWorkArea(monitorIndex));
+            this._ensureTracked(win, zone, monitorIndex, restoreRect, this.getWorkArea(monitorIndex));
             if (win.get_monitor() !== monitorIndex && typeof win.move_to_monitor === 'function')
                 win.move_to_monitor(monitorIndex);
             setWindowMaximized(win, true);
             return {rect: this.getWorkArea(monitorIndex), monitorIndex, zone};
         }
 
-        const workArea = this.getWorkArea(monitorIndex);
-        const rect = computeZoneRect(zone, workArea, this.getGap());
+        const rect = this.computeZoneRectForWindow(win, zone, monitorIndex);
 
         if (wasMaximized)
             setWindowMaximized(win, false);
@@ -173,7 +257,7 @@ export class SnapManager {
             win.unminimize();
 
         safeMoveResizeFrame(win, rect);
-        this._ensureTracked(win, zone.id, monitorIndex, restoreRect, cloneRect(rect));
+        this._ensureTracked(win, zone, monitorIndex, restoreRect, cloneRect(rect));
 
         // Follow-up frame ensure for Wayland clients unmaximizing asynchronously
         if (wasMaximized) {
@@ -235,23 +319,6 @@ export class SnapManager {
             height: restoreRect.height,
         });
         return true;
-    }
-
-    /**
-     * Returns tracked snapped window rectangles on `monitorIndex` & `workspace`
-     * excluding `excludeWindow` (for Snap Assist occupancy checks).
-     */
-    getSnappedSiblingRects(monitorIndex, workspace, excludeWindow) {
-        const rects = [];
-        for (const [win, entry] of this._snapped.entries()) {
-            if (win === excludeWindow)
-                continue;
-            if (!win.get_compositor_private() || win.minimized)
-                continue;
-            if (entry.monitorIndex === monitorIndex && entry.workspace === workspace)
-                rects.push(cloneRect(win.get_frame_rect()));
-        }
-        return rects;
     }
 
     /**
@@ -503,6 +570,10 @@ export class SnapManager {
     }
 
     destroy() {
+        if (this._squareSettingId && this._settings) {
+            this._settings.disconnect(this._squareSettingId);
+            this._squareSettingId = 0;
+        }
         for (const id of this._settleTimeoutIds)
             GLib.source_remove(id);
         this._settleTimeoutIds.clear();

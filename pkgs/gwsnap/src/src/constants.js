@@ -8,6 +8,7 @@ export const SettingsKey = Object.freeze({
     SHOW_SNAP_BAR: 'show-snap-bar',
     SNAP_ASSIST: 'snap-assist',
     LINKED_RESIZING: 'linked-resizing',
+    SQUARE_TILED_WINDOWS: 'square-tiled-windows',
     KEYBOARD_TILING: 'keyboard-tiling',
     SNAP_LEFT_SHORTCUT: 'snap-left-shortcut',
     SNAP_RIGHT_SHORTCUT: 'snap-right-shortcut',
@@ -96,15 +97,16 @@ export const SNAP_BAR_LAYOUTS = Object.freeze([
 ]);
 
 export const Timing = Object.freeze({
-    DRAG_POLL_MS: 20,
-    RESIZE_POLL_MS: 24,
-    PREVIEW_ANIM_MS: 110,
-    BAR_ANIM_MS: 120,
-    SNAP_ASSIST_FADE_MS: 120,
+    DRAG_POLL_MS: 16,
+    RESIZE_POLL_MS: 20,
+    PREVIEW_ANIM_MS: 75,
+    BAR_ANIM_MS: 100,
+    SNAP_ASSIST_DELAY_MS: 170,
+    SNAP_ASSIST_FADE_MS: 110,
 });
 
 export const Constraints = Object.freeze({
     MIN_WINDOW_WIDTH: 220,
     MIN_WINDOW_HEIGHT: 160,
-    UNSNAP_DRAG_DISTANCE_PX: 14,
+    UNSNAP_DRAG_DISTANCE_PX: 44,
 });

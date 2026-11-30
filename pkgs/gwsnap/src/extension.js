@@ -8,7 +8,6 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Constraints, SettingsKey, Timing} from './src/constants.js';
 import {
-    computeZoneRect,
     detectEdgeTarget,
     findAdjacentMonitor,
     findCompanionZone,
@@ -40,6 +39,7 @@ export default class GwsnapExtension extends Extension {
         this._dragPollId = 0;
         this._resizePollId = 0;
         this._assistTimeoutId = 0;
+        this._dropSnapIdleId = 0;
 
         this._savedConflictingBindings = [];
         this._savedEdgeTiling = null;
@@ -220,6 +220,7 @@ export default class GwsnapExtension extends Extension {
 
     _onGrabBegin(win, grabOp) {
         this._cancelAssistTimeout();
+        this._cancelDropSnapIdle();
         this._snapAssist.close();
 
         if (!isSnappableWindow(win))
@@ -253,20 +254,48 @@ export default class GwsnapExtension extends Extension {
             this._startResizePoll();
     }
 
+    _cancelDropSnapIdle() {
+        if (this._dropSnapIdleId) {
+            GLib.source_remove(this._dropSnapIdleId);
+            this._dropSnapIdleId = 0;
+        }
+    }
+
     _onGrabEnd(win, _grabOp) {
         this._stopDragPoll();
         this._stopResizePoll();
         this._snapManager.endResizeSession();
 
         if (this._dragState && this._dragState.win === win) {
-            const {pendingTarget, pendingSiblings, pendingMonitor} = this._dragState;
+            const {pendingTarget, pendingSiblings, pendingMonitor, unsnappedPending} = this._dragState;
             this._dragState = null;
-            this._overlay.hideAll();
 
             if (pendingTarget) {
-                const res = this._snapManager.snapWindow(win, pendingTarget, pendingMonitor);
-                if (res)
-                    this._maybeShowSnapAssist(win, pendingTarget, pendingSiblings, pendingMonitor);
+                // Hide preview cleanly on drop and defer snap 1 tick so Mutter finishes
+                // exiting end_grab_op before move_resize_frame runs (prevents drop stutter).
+                this._overlay.hideImmediate();
+                this._cancelDropSnapIdle();
+                this._dropSnapIdleId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+                    this._dropSnapIdleId = 0;
+                    if (!win.get_compositor_private())
+                        return GLib.SOURCE_REMOVE;
+                    const res = this._snapManager.snapWindow(win, pendingTarget, pendingMonitor);
+                    if (res)
+                        this._maybeShowSnapAssist(win, pendingTarget, pendingSiblings, pendingMonitor);
+                    return GLib.SOURCE_REMOVE;
+                });
+            } else if (unsnappedPending) {
+                // Nudged slightly (< UNSNAP_DRAG_DISTANCE_PX): keep locked in grid slot
+                this._overlay.hideImmediate();
+                this._cancelDropSnapIdle();
+                this._dropSnapIdleId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+                    this._dropSnapIdleId = 0;
+                    if (win.get_compositor_private())
+                        this._snapManager.reapplyCurrentSnap(win);
+                    return GLib.SOURCE_REMOVE;
+                });
+            } else {
+                this._overlay.hideAll();
             }
             return;
         }
@@ -338,6 +367,7 @@ export default class GwsnapExtension extends Extension {
         const gap = this._snapManager.getGap();
         const threshold = this._settings.get_int(SettingsKey.EDGE_THRESHOLD);
         const showSnapBar = this._settings.get_boolean(SettingsKey.SHOW_SNAP_BAR);
+        const squareCorners = this._settings.get_boolean(SettingsKey.SQUARE_TILED_WINDOWS);
 
         // If Snap Bar is open and pointer stays near top/inside it, hit-test its zones first
         if (showSnapBar && this._overlay.isBarVisible &&
@@ -347,7 +377,12 @@ export default class GwsnapExtension extends Extension {
                 ds.pendingTarget = barHit.zone;
                 ds.pendingSiblings = barHit.siblings;
                 ds.pendingMonitor = monitorIndex;
-                this._overlay.showPreview(barHit.rect, ds.win.get_frame_rect());
+                const adaptedRect = this._snapManager.computeZoneRectForWindow(
+                    ds.win,
+                    barHit.zone,
+                    monitorIndex
+                );
+                this._overlay.showPreview(adaptedRect, ds.win.get_frame_rect(), squareCorners);
             } else {
                 ds.pendingTarget = null;
                 ds.pendingSiblings = null;
@@ -377,8 +412,12 @@ export default class GwsnapExtension extends Extension {
         ds.pendingTarget = edgeTarget.zone;
         ds.pendingSiblings = null;
         ds.pendingMonitor = monitorIndex;
-        const targetRect = computeZoneRect(edgeTarget.zone, workArea, gap);
-        this._overlay.showPreview(targetRect, ds.win.get_frame_rect());
+        const targetRect = this._snapManager.computeZoneRectForWindow(
+            ds.win,
+            edgeTarget.zone,
+            monitorIndex
+        );
+        this._overlay.showPreview(targetRect, ds.win.get_frame_rect(), squareCorners);
     }
 
     _cancelAssistTimeout() {
@@ -395,33 +434,38 @@ export default class GwsnapExtension extends Extension {
             return;
 
         this._cancelAssistTimeout();
-        this._assistTimeoutId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 85, () => {
-            this._assistTimeoutId = 0;
-            if (!win.get_compositor_private())
-                return;
-            const workArea = this._snapManager.getWorkArea(monitorIndex);
-            const gap = this._snapManager.getGap();
-            const occupied = this._snapManager.getSnappedSiblingRects(
-                monitorIndex,
-                win.get_workspace(),
-                win
-            );
-            const companion = findCompanionZone(snappedZone, siblingZones, workArea, occupied, gap);
-            if (companion) {
-                this._snapAssist.open({
-                    snappedWindow: win,
-                    targetZone: companion.zone,
-                    targetRect: companion.rect,
+        this._assistTimeoutId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT,
+            Timing.SNAP_ASSIST_DELAY_MS,
+            () => {
+                this._assistTimeoutId = 0;
+                if (!win.get_compositor_private())
+                    return;
+                const workArea = this._snapManager.getWorkArea(monitorIndex);
+                const gap = this._snapManager.getGap();
+                const siblings = this._snapManager.getSnappedSiblings(
                     monitorIndex,
-                });
+                    win.get_workspace(),
+                    win
+                );
+                const companion = findCompanionZone(snappedZone, siblingZones, workArea, siblings, gap);
+                if (companion) {
+                    this._snapAssist.open({
+                        snappedWindow: win,
+                        targetZone: companion.zone,
+                        targetRect: companion.rect,
+                        monitorIndex,
+                    });
+                }
             }
-        });
+        );
     }
 
     disable() {
         this._stopDragPoll();
         this._stopResizePoll();
         this._cancelAssistTimeout();
+        this._cancelDropSnapIdle();
 
         this._removeKeyboardBindings();
         this._restoreConflictingKeybindings();

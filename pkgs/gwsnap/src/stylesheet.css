@@ -8,6 +8,10 @@
     border-radius: 12px;
 }
 
+.gwsnap-preview.square {
+    border-radius: 0px;
+}
+
 /* Optional Windows 11-style top drop-down Snap Layouts Bar */
 .gwsnap-bar-panel {
     background-color: rgba(34, 34, 38, 0.90);

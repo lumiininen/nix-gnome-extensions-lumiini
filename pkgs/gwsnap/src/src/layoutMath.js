@@ -39,16 +39,86 @@ export function isSnappableWindow(win) {
     return true;
 }
 
+function approxEqual(a, b, tol = 0.03) {
+    return Math.abs(a - b) <= tol;
+}
+
+function normRangesOverlap(a1, a2, b1, b2) {
+    return Math.min(a2, b2) - Math.max(a1, b1) > 0.02;
+}
+
+function resolveLiveSplitX(splitNorm, spanY1, spanY2, siblings, halfFloor, halfCeil) {
+    if (splitNorm <= 0.02 || splitNorm >= 0.98 || !siblings || siblings.length === 0)
+        return null;
+
+    let bestX = null;
+    let bestScore = -1;
+
+    for (const sib of siblings) {
+        const sz = sib.zone;
+        const sr = sib.rect;
+        if (!sz || !sr || sz.isMaximize)
+            continue;
+
+        const overlaps = normRangesOverlap(sz.y, sz.y + sz.h, spanY1, spanY2);
+        const score = overlaps ? 2 : 1;
+        if (score < bestScore)
+            continue;
+
+        if (approxEqual(sz.x + sz.w, splitNorm)) {
+            bestX = sr.x + sr.width + halfCeil;
+            bestScore = score;
+        } else if (approxEqual(sz.x, splitNorm)) {
+            bestX = sr.x - halfFloor;
+            bestScore = score;
+        }
+    }
+
+    return bestX;
+}
+
+function resolveLiveSplitY(splitNorm, spanX1, spanX2, siblings, halfFloor, halfCeil) {
+    if (splitNorm <= 0.02 || splitNorm >= 0.98 || !siblings || siblings.length === 0)
+        return null;
+
+    let bestY = null;
+    let bestScore = -1;
+
+    for (const sib of siblings) {
+        const sz = sib.zone;
+        const sr = sib.rect;
+        if (!sz || !sr || sz.isMaximize)
+            continue;
+
+        const overlaps = normRangesOverlap(sz.x, sz.x + sz.w, spanX1, spanX2);
+        const score = overlaps ? 2 : 1;
+        if (score < bestScore)
+            continue;
+
+        if (approxEqual(sz.y + sz.h, splitNorm)) {
+            bestY = sr.y + sr.height + halfCeil;
+            bestScore = score;
+        } else if (approxEqual(sz.y, splitNorm)) {
+            bestY = sr.y - halfFloor;
+            bestScore = score;
+        }
+    }
+
+    return bestY;
+}
+
 /**
  * Converts a normalized [0..1] zone rect into monitor work-area pixel coordinates,
- * applying inner split gaps evenly and outer screen edge gaps cleanly.
+ * adapting split lines to match any already-resized snapped neighbors on that workspace
+ * and applying inner split gaps evenly and outer screen edge gaps cleanly.
  *
  * @param {{x: number, y: number, w: number, h: number, isMaximize?: boolean}} zone
  * @param {{x: number, y: number, width: number, height: number}} workArea
- * @param {number} gap
+ * @param {number} [gap=0]
+ * @param {Array<{zone: object, rect: object}>} [siblingEntries=[]]
  * @returns {{x: number, y: number, width: number, height: number}}
  */
-export function computeZoneRect(zone, workArea, gap = 0) {
+export function computeZoneRect(zone, workArea, gap = 0, siblingEntries = []) {
     if (zone.isMaximize) {
         return {
             x: workArea.x,
@@ -59,23 +129,42 @@ export function computeZoneRect(zone, workArea, gap = 0) {
     }
 
     const eps = 0.002;
-    const touchesLeft = zone.x <= eps;
-    const touchesTop = zone.y <= eps;
-    const touchesRight = zone.x + zone.w >= 1 - eps;
-    const touchesBottom = zone.y + zone.h >= 1 - eps;
+    const zX1 = zone.x;
+    const zY1 = zone.y;
+    const zX2 = zone.x + zone.w;
+    const zY2 = zone.y + zone.h;
 
-    const rawX1 = workArea.x + Math.round(zone.x * workArea.width);
-    const rawY1 = workArea.y + Math.round(zone.y * workArea.height);
-    const rawX2 = workArea.x + Math.round((zone.x + zone.w) * workArea.width);
-    const rawY2 = workArea.y + Math.round((zone.y + zone.h) * workArea.height);
+    const touchesLeft = zX1 <= eps;
+    const touchesTop = zY1 <= eps;
+    const touchesRight = zX2 >= 1 - eps;
+    const touchesBottom = zY2 >= 1 - eps;
 
     const halfFloor = Math.floor(gap / 2);
     const halfCeil = Math.ceil(gap / 2);
 
-    const x = rawX1 + (touchesLeft ? gap : halfFloor);
-    const y = rawY1 + (touchesTop ? gap : halfFloor);
-    const x2 = rawX2 - (touchesRight ? gap : halfCeil);
-    const y2 = rawY2 - (touchesBottom ? gap : halfCeil);
+    const defX1 = workArea.x + Math.round(zX1 * workArea.width);
+    const defY1 = workArea.y + Math.round(zY1 * workArea.height);
+    const defX2 = workArea.x + Math.round(zX2 * workArea.width);
+    const defY2 = workArea.y + Math.round(zY2 * workArea.height);
+
+    let rawX1 = resolveLiveSplitX(zX1, zY1, zY2, siblingEntries, halfFloor, halfCeil) ?? defX1;
+    let rawX2 = resolveLiveSplitX(zX2, zY1, zY2, siblingEntries, halfFloor, halfCeil) ?? defX2;
+    let rawY1 = resolveLiveSplitY(zY1, zX1, zX2, siblingEntries, halfFloor, halfCeil) ?? defY1;
+    let rawY2 = resolveLiveSplitY(zY2, zX1, zX2, siblingEntries, halfFloor, halfCeil) ?? defY2;
+
+    if (rawX2 - rawX1 < Constraints.MIN_WINDOW_WIDTH + gap * 2) {
+        rawX1 = defX1;
+        rawX2 = defX2;
+    }
+    if (rawY2 - rawY1 < Constraints.MIN_WINDOW_HEIGHT + gap * 2) {
+        rawY1 = defY1;
+        rawY2 = defY2;
+    }
+
+    const x = Math.max(workArea.x, rawX1 + (touchesLeft ? gap : halfFloor));
+    const y = Math.max(workArea.y, rawY1 + (touchesTop ? gap : halfFloor));
+    const x2 = Math.min(workArea.x + workArea.width, rawX2 - (touchesRight ? gap : halfCeil));
+    const y2 = Math.min(workArea.y + workArea.height, rawY2 - (touchesBottom ? gap : halfCeil));
 
     return {
         x,
@@ -232,7 +321,7 @@ export function rectsOverlap(a, b, margin = 4) {
 /**
  * Finds the best empty companion zone (for Snap Assist) next to a just-snapped zone.
  */
-export function findCompanionZone(zone, siblingZones, workArea, occupiedWindowRects, gap) {
+export function findCompanionZone(zone, siblingZones, workArea, siblingEntries, gap) {
     if (!zone || zone.isMaximize)
         return null;
 
@@ -243,19 +332,23 @@ export function findCompanionZone(zone, siblingZones, workArea, occupiedWindowRe
         candidates = [zone.x < 0.25 ? ZONES[ZoneId.RIGHT_HALF] : ZONES[ZoneId.LEFT_HALF]];
     } else if (Math.abs(zone.w - 0.5) < 0.05 && Math.abs(zone.h - 0.5) < 0.05) {
         // After snapping a quarter, check vertical partner first, then opposite half
-        const sameColX = zone.x < 0.25 ? 0 : 0.5;
-        const otherRowY = zone.y < 0.25 ? 0.5 : 0;
+        const onLeft = zone.x < 0.25;
+        const onTop = zone.y < 0.25;
+        const verticalPartnerId = onLeft
+            ? (onTop ? ZoneId.BOTTOM_LEFT : ZoneId.TOP_LEFT)
+            : (onTop ? ZoneId.BOTTOM_RIGHT : ZoneId.TOP_RIGHT);
         candidates = [
-            {id: 'quarter-partner', x: sameColX, y: otherRowY, w: 0.5, h: 0.5},
-            sameColX === 0 ? ZONES[ZoneId.RIGHT_HALF] : ZONES[ZoneId.LEFT_HALF],
+            ZONES[verticalPartnerId],
+            ZONES[onLeft ? ZoneId.RIGHT_HALF : ZoneId.LEFT_HALF],
         ];
     } else {
         return null;
     }
 
+    const occupiedRects = siblingEntries.map(s => s.rect);
     for (const cand of candidates) {
-        const rect = computeZoneRect(cand, workArea, gap);
-        const occupied = occupiedWindowRects.some(r => rectsOverlap(r, rect, 24));
+        const rect = computeZoneRect(cand, workArea, gap, siblingEntries);
+        const occupied = occupiedRects.some(r => rectsOverlap(r, rect, 24));
         if (!occupied)
             return {zone: cand, rect};
     }
