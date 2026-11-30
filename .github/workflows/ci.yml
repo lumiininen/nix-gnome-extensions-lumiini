@@ -30,7 +30,7 @@ jobs:
           import re
           import xml.etree.ElementTree as ET
 
-          for name in ("better-gnome", "gwclipb"):
+          for name in ("better-gnome", "gwclipb", "gwsnap"):
               meta = json.loads(pathlib.Path(f"pkgs/{name}/src/metadata.json").read_text())
               pkg_nix = pathlib.Path(f"pkgs/{name}/package.nix").read_text()
               uuid_match = re.search(r'extensionUuid\s*=\s*"([^"]+)";', pkg_nix)
@@ -46,7 +46,7 @@ jobs:
           PY
 
           nix shell --inputs-from . nixpkgs#gjs -c bash -euo pipefail -c '
-            for f in pkgs/better-gnome/src/*.js pkgs/better-gnome/src/src/*.js pkgs/gwclipb/src/*.js pkgs/gwclipb/src/src/*.js; do
+            for f in pkgs/better-gnome/src/*.js pkgs/better-gnome/src/src/*.js pkgs/gwclipb/src/*.js pkgs/gwclipb/src/src/*.js pkgs/gwsnap/src/*.js pkgs/gwsnap/src/src/*.js; do
               echo "Checking $f"
               gjs -c "import(\"file://$(realpath "$f")\").catch(e => { if (e instanceof SyntaxError) { printerr(e); imports.system.exit(1); } });"
             done
@@ -56,7 +56,7 @@ jobs:
         run: |
           nix flake show
           nix flake check --print-build-logs
-          for pkg in auto-power-profile better-gnome compact-top-bar gwclipb hide-top-bar; do
+          for pkg in auto-power-profile better-gnome compact-top-bar gwclipb gwsnap hide-top-bar; do
             nix eval ".#packages.aarch64-linux.${pkg}.drvPath"
           done
 
@@ -75,6 +75,7 @@ jobs:
               pkgs.gnomeExtensions.better-gnome
               pkgs.gnomeExtensions.compact-top-bar
               pkgs.gnomeExtensions.gwclipb
+              pkgs.gnomeExtensions.gwsnap
               pkgs.gnomeExtensions.hide-top-bar
             ]
           '

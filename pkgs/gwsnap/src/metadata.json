@@ -1,0 +1,10 @@
+{
+  "uuid": "gwsnap@lumiini.github.io",
+  "name": "GWSnap (Window Snapping)",
+  "description": "Reliable Windows-style window snapping for GNOME Shell 50 with halves, quarters, 3-pane layouts, linked split-border resizing, optional top Snap Layouts drop-down bar, and Snap Assist.",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.gwsnap",
+  "url": "https://github.com/lumiininen/nix-gnome-extensions-lumiini"
+}

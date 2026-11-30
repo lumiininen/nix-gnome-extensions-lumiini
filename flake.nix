@@ -14,6 +14,7 @@
         "better-gnome"
         "compact-top-bar"
         "gwclipb"
+        "gwsnap"
         "hide-top-bar"
       ];
       mkExtensions = pkgs:

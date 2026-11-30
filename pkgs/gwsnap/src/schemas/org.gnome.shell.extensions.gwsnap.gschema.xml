@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.gwsnap"
+          path="/org/gnome/shell/extensions/gwsnap/">
+
+    <key name="window-gap" type="i">
+      <default>6</default>
+      <range min="0" max="24"/>
+      <summary>Gap between snapped windows (px)</summary>
+      <description>Spacing in pixels around and between snapped windows.</description>
+    </key>
+
+    <key name="edge-threshold" type="i">
+      <default>18</default>
+      <range min="8" max="48"/>
+      <summary>Screen edge snap trigger distance (px)</summary>
+      <description>Distance from monitor edges and corners to trigger drag-to-snap.</description>
+    </key>
+
+    <key name="show-snap-bar" type="b">
+      <default>true</default>
+      <summary>Show top-edge Snap Layouts bar when dragging</summary>
+      <description>Drops down Windows 11-style layout zones (halves, 3-pane, quarters, thirds) when dragging a window to the top-center edge.</description>
+    </key>
+
+    <key name="snap-assist" type="b">
+      <default>true</default>
+      <summary>Show Snap Assist for open companion slots</summary>
+      <description>After snapping a window, offers thumbnails of other open windows to fill the remaining half or quarter.</description>
+    </key>
+
+    <key name="linked-resizing" type="b">
+      <default>true</default>
+      <summary>Resize neighboring snapped windows together</summary>
+      <description>Dragging a shared border of a snapped window resizes adjacent snapped halves or quarters together without overlaps.</description>
+    </key>
+
+    <key name="keyboard-tiling" type="b">
+      <default>true</default>
+      <summary>Enable Super+Arrow window snapping shortcuts</summary>
+      <description>Overrides default Super+Left/Right/Up/Down tiling to snap windows into halves, quarters, maximize, or restore.</description>
+    </key>
+
+    <key name="snap-left-shortcut" type="as">
+      <default>['&lt;Super&gt;Left']</default>
+      <summary>Snap / cycle window left</summary>
+      <description>Keybinding to snap the focused window left or transition snapped quarters.</description>
+    </key>
+
+    <key name="snap-right-shortcut" type="as">
+      <default>['&lt;Super&gt;Right']</default>
+      <summary>Snap / cycle window right</summary>
+      <description>Keybinding to snap the focused window right or transition snapped quarters.</description>
+    </key>
+
+    <key name="snap-up-shortcut" type="as">
+      <default>['&lt;Super&gt;Up']</default>
+      <summary>Snap up / maximize window</summary>
+      <description>Keybinding to maximize or transition a snapped window to the upper half/quarter.</description>
+    </key>
+
+    <key name="snap-down-shortcut" type="as">
+      <default>['&lt;Super&gt;Down']</default>
+      <summary>Snap down / restore window</summary>
+      <description>Keybinding to restore a maximized window or transition a snapped window to the lower half/quarter.</description>
+    </key>
+
+  </schema>
+</schemalist>

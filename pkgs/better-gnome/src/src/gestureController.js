@@ -395,27 +395,21 @@ export class GestureController {
     _restoreAltTabOverride() {
         if (!this._altTabOverridden)
             return;
-        const defaultHandler = Main.wm._startSwitcher.bind(Main.wm);
-        Main.wm.setCustomKeybindingHandler(
-            'switch-applications',
-            Shell.ActionMode.NORMAL,
-            defaultHandler
-        );
-        Main.wm.setCustomKeybindingHandler(
-            'switch-applications-backward',
-            Shell.ActionMode.NORMAL,
-            defaultHandler
-        );
-        Main.wm.setCustomKeybindingHandler(
-            'switch-windows',
-            Shell.ActionMode.NORMAL,
-            defaultHandler
-        );
-        Main.wm.setCustomKeybindingHandler(
-            'switch-windows-backward',
-            Shell.ActionMode.NORMAL,
-            defaultHandler
-        );
+        if (typeof Main.wm._startSwitcher === 'function') {
+            const defaultHandler = Main.wm._startSwitcher.bind(Main.wm);
+            for (const key of [
+                'switch-applications',
+                'switch-applications-backward',
+                'switch-windows',
+                'switch-windows-backward',
+            ]) {
+                Main.wm.setCustomKeybindingHandler(
+                    key,
+                    Shell.ActionMode.NORMAL,
+                    defaultHandler
+                );
+            }
+        }
         this._altTabOverridden = false;
     }
 

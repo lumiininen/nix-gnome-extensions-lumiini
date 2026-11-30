@@ -43,7 +43,7 @@ class AppSwitcherPopup extends St.Widget {
         this._rows = [];
         /** @type {Array<{win: import('gi://Meta').default.Window, id: number}>} */
         this._windowSignals = [];
-        this._selectedIndex = 0;
+        this._selectedIndex = -1;
         this._isOpen = false;
         this._hasModal = false;
         this._modalGrab = null;
@@ -315,6 +315,7 @@ class AppSwitcherPopup extends St.Widget {
         this._selectIndex(initialIdx, false);
 
         this._isOpen = true;
+        this.reactive = true;
         this.visible = true;
         this._disableUnredirect();
         this._disableHover();
@@ -410,6 +411,7 @@ class AppSwitcherPopup extends St.Widget {
         this._canvas.destroy_all_children();
         this._cards = [];
         this._rows = [];
+        this._selectedIndex = -1;
 
         const thumbnailHeight = this._settings.get_int(SettingsKey.THUMBNAIL_ROW_HEIGHT);
         const maxCols = this._settings.get_int(SettingsKey.MAX_COLUMNS_PER_ROW);
@@ -672,13 +674,15 @@ class AppSwitcherPopup extends St.Widget {
             return;
 
         const clamped = Math.max(0, Math.min(this._cards.length - 1, index));
-        this._selectedIndex = clamped;
+        const prev = this._selectedIndex;
+        if (prev !== clamped && prev >= 0 && this._cards[prev])
+            this._cards[prev].setSelected(false);
 
-        for (let i = 0; i < this._cards.length; i++)
-            this._cards[i].setSelected(i === clamped);
+        this._selectedIndex = clamped;
 
         const activeCard = this._cards[clamped];
         if (activeCard) {
+            activeCard.setSelected(true);
             if (syncVirtualCursor) {
                 this._virtualX = activeCard.centerX;
                 this._virtualY = activeCard.centerY;
@@ -822,6 +826,7 @@ class AppSwitcherPopup extends St.Widget {
             return;
 
         this._isOpen = false;
+        this.reactive = false;
         this._modifierMask = 0;
         this._clearHoverTimeout();
 
@@ -836,6 +841,7 @@ class AppSwitcherPopup extends St.Widget {
         if (targetWindow)
             this._windowManager.activateWindow(targetWindow);
 
+        this._container.remove_all_transitions();
         this.remove_all_transitions();
         this.ease({
             opacity: 0,
@@ -895,6 +901,7 @@ class AppSwitcherPopup extends St.Widget {
         this._canvas?.destroy_all_children();
         this._cards = [];
         this._rows = [];
+        this._selectedIndex = -1;
         super.destroy();
     }
 });
