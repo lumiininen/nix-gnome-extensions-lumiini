@@ -50,6 +50,38 @@
     spacing: 6px;
 }
 
+.gwclipb-btn-inner {
+    spacing: 5px;
+}
+
+.gwclipb-capture-btn {
+    border-radius: 9px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    transition-duration: 100ms;
+}
+
+.gwclipb-capture-btn.active {
+    color: #8ff0a4;
+    background-color: rgba(46, 194, 126, 0.16);
+}
+
+.gwclipb-capture-btn.active:hover {
+    color: #ffffff;
+    background-color: rgba(46, 194, 126, 0.28);
+}
+
+.gwclipb-capture-btn.paused {
+    color: #f9c86a;
+    background-color: rgba(246, 211, 45, 0.16);
+}
+
+.gwclipb-capture-btn.paused:hover {
+    color: #ffffff;
+    background-color: rgba(246, 211, 45, 0.28);
+}
+
 .gwclipb-clear-btn {
     border-radius: 9px;
     padding: 6px 11px;
@@ -81,6 +113,21 @@
 .gwclipb-search:focus {
     border-color: -st-accent-color;
     background-color: rgba(255, 255, 255, 0.09);
+}
+
+.gwclipb-paused-banner {
+    background-color: rgba(246, 211, 45, 0.14);
+    border: 1px solid rgba(246, 211, 45, 0.28);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #f9d87c;
+    transition-duration: 100ms;
+}
+
+.gwclipb-paused-banner:hover {
+    background-color: rgba(246, 211, 45, 0.24);
 }
 
 /* Category Chips */
@@ -131,6 +178,10 @@
 .gwclipb-card.selected {
     background-color: rgba(255, 255, 255, 0.10);
     border-color: -st-accent-color;
+}
+
+.gwclipb-card.pinned {
+    background-color: rgba(255, 255, 255, 0.075);
 }
 
 .gwclipb-card-top {

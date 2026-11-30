@@ -103,6 +103,13 @@ export default class GwclipbPreferences extends ExtensionPreferences {
         });
         page.add(behaviorGroup);
 
+        const captureEnabledRow = new Adw.SwitchRow({
+            title: 'Capture Clipboard History',
+            subtitle: 'Record copied text and images automatically (can also be toggled in the popup)',
+        });
+        settings.bind(SettingsKey.CAPTURE_ENABLED, captureEnabledRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        behaviorGroup.add(captureEnabledRow);
+
         const autoPasteRow = new Adw.SwitchRow({
             title: 'Auto-Paste on Select',
             subtitle: 'Automatically inject Ctrl+V (or Ctrl+Shift+V in terminals) after picking an item',

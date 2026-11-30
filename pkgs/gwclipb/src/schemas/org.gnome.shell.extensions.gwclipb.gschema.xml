@@ -15,6 +15,12 @@
       <description>Global keybinding that opens or closes GWClipb on the Emoji tab.</description>
     </key>
 
+    <key name="capture-enabled" type="b">
+      <default>true</default>
+      <summary>Capture clipboard changes</summary>
+      <description>When enabled, automatically saves copied text and images into clipboard history.</description>
+    </key>
+
     <key name="max-history" type="i">
       <default>50</default>
       <range min="10" max="200"/>
@@ -56,7 +62,13 @@
     <key name="recent-emojis" type="as">
       <default>[]</default>
       <summary>Recently used emojis</summary>
-      <description>List of recently selected emojis shown at the top of the Emoji tab.</description>
+      <description>List of recently selected emojis shown in the Recent category of the Emoji tab.</description>
+    </key>
+
+    <key name="recent-symbols" type="as">
+      <default>[]</default>
+      <summary>Recently used special characters</summary>
+      <description>List of recently selected symbols shown in the Recent category of the Symbols tab.</description>
     </key>
 
   </schema>

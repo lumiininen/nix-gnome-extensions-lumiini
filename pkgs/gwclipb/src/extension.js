@@ -1,3 +1,5 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
@@ -8,6 +10,13 @@ import {ClipboardManager} from './src/clipboardManager.js';
 import {ClipboardPopup} from './src/clipboardPopup.js';
 import {SettingsKey, TabId} from './src/constants.js';
 import {PasteHelper} from './src/pasteHelper.js';
+
+const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
+const CONFLICTING_SHELL_KEYS = [
+    'toggle-message-tray',
+    'toggle-quick-settings',
+    'focus-active-notification',
+];
 
 /**
  * GWClipb — Windows 11-inspired Clipboard History, Emoji & Special Characters
@@ -26,6 +35,53 @@ export default class GwclipbExtension extends Extension {
             pasteHelper: this._pasteHelper,
         });
 
+        this._shortcutChangeIds = [
+            this._settings.connect(`changed::${SettingsKey.TOGGLE_CLIPBOARD_SHORTCUT}`, () => {
+                this._bindShortcuts();
+            }),
+            this._settings.connect(`changed::${SettingsKey.TOGGLE_EMOJI_SHORTCUT}`, () => {
+                this._bindShortcuts();
+            }),
+        ];
+
+        this._bindShortcuts();
+
+        // Re-claim shortcut on idle after startup in case Shell's built-in panel
+        // registered Super+V (toggle-message-tray) earlier during boot.
+        this._reclaimIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._reclaimIdleId = 0;
+            if (this._settings)
+                this._bindShortcuts();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearConflictingShellShortcuts() {
+        const claimed = new Set([
+            ...this._settings.get_strv(SettingsKey.TOGGLE_CLIPBOARD_SHORTCUT),
+            ...this._settings.get_strv(SettingsKey.TOGGLE_EMOJI_SHORTCUT),
+        ].map(s => s.toLowerCase()));
+
+        if (claimed.size === 0)
+            return;
+
+        try {
+            const shellBindings = new Gio.Settings({schema_id: SHELL_KEYBINDINGS_SCHEMA});
+            for (const key of CONFLICTING_SHELL_KEYS) {
+                const current = shellBindings.get_strv(key);
+                const filtered = current.filter(accel => !claimed.has(accel.toLowerCase()));
+                if (filtered.length !== current.length)
+                    shellBindings.set_strv(key, filtered);
+            }
+        } catch (e) {
+            console.warn(`GWClipb: could not clear conflicting shell keybindings: ${e.message}`);
+        }
+    }
+
+    _bindShortcuts() {
+        this._unbindShortcuts();
+        this._clearConflictingShellShortcuts();
+
         Main.wm.addKeybinding(
             SettingsKey.TOGGLE_CLIPBOARD_SHORTCUT,
             this._settings,
@@ -43,9 +99,32 @@ export default class GwclipbExtension extends Extension {
         );
     }
 
+    _unbindShortcuts() {
+        try {
+            Main.wm.removeKeybinding(SettingsKey.TOGGLE_CLIPBOARD_SHORTCUT);
+        } catch {
+            // Keybinding may not yet be registered
+        }
+        try {
+            Main.wm.removeKeybinding(SettingsKey.TOGGLE_EMOJI_SHORTCUT);
+        } catch {
+            // Keybinding may not yet be registered
+        }
+    }
+
     disable() {
-        Main.wm.removeKeybinding(SettingsKey.TOGGLE_CLIPBOARD_SHORTCUT);
-        Main.wm.removeKeybinding(SettingsKey.TOGGLE_EMOJI_SHORTCUT);
+        if (this._reclaimIdleId) {
+            GLib.source_remove(this._reclaimIdleId);
+            this._reclaimIdleId = 0;
+        }
+
+        if (this._shortcutChangeIds && this._settings) {
+            for (const id of this._shortcutChangeIds)
+                this._settings.disconnect(id);
+            this._shortcutChangeIds = [];
+        }
+
+        this._unbindShortcuts();
 
         this._popup?.destroy();
         this._popup = null;

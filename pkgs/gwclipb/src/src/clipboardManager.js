@@ -4,18 +4,62 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import {EntryType, SettingsKey} from './constants.js';
+import {EntryType, SettingsKey, Timing} from './constants.js';
 
-const IMAGE_MIME_TYPES = [
+function replaceFileBytesAsync(file, bytes) {
+    return new Promise((resolve, reject) => {
+        file.replace_contents_bytes_async(
+            bytes,
+            null,
+            false,
+            Gio.FileCreateFlags.PRIVATE,
+            null,
+            (target, res) => {
+                try {
+                    resolve(target.replace_contents_finish(res));
+                } catch (e) {
+                    reject(e);
+                }
+            }
+        );
+    });
+}
+
+function transferSelectionAsync(selection, selectionType, mime, outStream) {
+    return new Promise((resolve, reject) => {
+        selection.transfer_async(selectionType, mime, -1, outStream, null, (sel, res) => {
+            try {
+                resolve(sel.transfer_finish(res));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
+
+const IMAGE_MIME_PRIORITY = [
     {mime: 'image/png', ext: 'png'},
-    {mime: 'image/jpeg', ext: 'jpg'},
+    {mime: 'image/x-png', ext: 'png'},
     {mime: 'image/webp', ext: 'webp'},
+    {mime: 'image/jpeg', ext: 'jpg'},
+    {mime: 'image/jpg', ext: 'jpg'},
+    {mime: 'image/bmp', ext: 'bmp'},
+    {mime: 'image/tiff', ext: 'tiff'},
+    {mime: 'image/gif', ext: 'gif'},
 ];
+
+function bytesToUint8Array(bytes) {
+    if (!bytes)
+        return null;
+    if (typeof bytes.toArray === 'function')
+        return bytes.toArray();
+    return bytes.get_data();
+}
 
 /**
  * Monitors GNOME Shell's clipboard via Meta.Selection + St.Clipboard, persists
  * text & image history + pinned items to ~/.local/share/gwclipb/, and provides
- * deduplication, pinning, deletion, and clearing of unpinned entries.
+ * deduplication, capture pause/resume, pinning, deletion, and clearing.
  */
 export class ClipboardManager {
     /**
@@ -26,10 +70,14 @@ export class ClipboardManager {
         this._clipboard = St.Clipboard.get_default();
         this._selection = global.display.get_selection();
         this._selectionChangedId = 0;
+        this._captureEnabledId = 0;
+        this._captureDebounceId = 0;
         this._initialSyncId = 0;
+        this._saveDebounceId = 0;
+        this._dirtySave = false;
         this._enabled = false;
         this._captureSeq = 0;
-        this._suppressHash = null;
+        this._suppressHashes = new Set();
         this._listeners = new Set();
 
         const baseDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'gwclipb']);
@@ -48,17 +96,34 @@ export class ClipboardManager {
             'owner-changed',
             (_sel, selectionType) => {
                 if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
-                    this._onClipboardChanged();
+                    this._scheduleCapture();
             }
         );
 
-        // Capture any item already sitting in the system clipboard when enabled
+        this._captureEnabledId = this._settings.connect(
+            `changed::${SettingsKey.CAPTURE_ENABLED}`,
+            () => {
+                this._notifyListeners();
+                if (this.isCaptureEnabled())
+                    this._scheduleCapture();
+            }
+        );
+
+        // Capture any item already sitting in the system clipboard at startup
         this._initialSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._initialSyncId = 0;
             if (this._enabled)
-                this._onClipboardChanged();
+                this._scheduleCapture();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    isCaptureEnabled() {
+        return this._settings?.get_boolean(SettingsKey.CAPTURE_ENABLED) ?? true;
+    }
+
+    setCaptureEnabled(enabled) {
+        this._settings?.set_boolean(SettingsKey.CAPTURE_ENABLED, Boolean(enabled));
     }
 
     _sha256(bytes) {
@@ -93,15 +158,13 @@ export class ClipboardManager {
     }
 
     /**
-     * Writes an existing entry (text or image) or arbitrary text back to the system clipboard.
+     * Writes an existing entry (text or image) back to the system clipboard.
      *
      * @param {object} entry
      */
     copyEntryToClipboard(entry) {
         if (!entry)
             return;
-
-        this._suppressHash = entry.hash || null;
 
         if (entry.type === EntryType.IMAGE) {
             const path = this.getImagePath(entry);
@@ -111,10 +174,14 @@ export class ClipboardManager {
                 const file = Gio.File.new_for_path(path);
                 const [ok, contents] = file.load_contents(null);
                 if (ok && contents.length > 0) {
+                    const bytes = GLib.Bytes.new(contents);
+                    const fileHash = this._sha256(bytes);
+                    this._markSuppressed(entry.hash);
+                    this._markSuppressed(fileHash);
                     this._clipboard.set_content(
                         St.ClipboardType.CLIPBOARD,
                         entry.mimeType || 'image/png',
-                        GLib.Bytes.new(contents)
+                        bytes
                     );
                     this._promoteEntry(entry);
                 }
@@ -125,6 +192,8 @@ export class ClipboardManager {
         }
 
         if (typeof entry.text === 'string') {
+            const bytes = GLib.Bytes.new(new TextEncoder().encode(entry.text));
+            this._markSuppressed(entry.hash || this._sha256(bytes));
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, entry.text);
             this._promoteEntry(entry);
         }
@@ -145,8 +214,25 @@ export class ClipboardManager {
         if (addToHistory)
             this._upsertTextEntry(text, hash);
 
-        this._suppressHash = hash;
+        this._markSuppressed(hash);
         this._clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
+    }
+
+    _markSuppressed(hash) {
+        if (!hash)
+            return;
+        this._suppressHashes.add(hash);
+        if (this._suppressHashes.size > 8) {
+            const oldest = this._suppressHashes.values().next().value;
+            this._suppressHashes.delete(oldest);
+        }
+    }
+
+    _consumeSuppressed(hash) {
+        if (!this._suppressHashes.has(hash))
+            return false;
+        this._suppressHashes.delete(hash);
+        return true;
     }
 
     _promoteEntry(entry) {
@@ -155,7 +241,7 @@ export class ClipboardManager {
             this._entries.splice(idx, 1);
             entry.timestamp = Date.now();
             this._entries.unshift(entry);
-            this._saveToDisk();
+            this._scheduleSaveToDisk();
             this._notifyListeners();
         }
     }
@@ -165,7 +251,7 @@ export class ClipboardManager {
         if (!entry)
             return;
         entry.pinned = !entry.pinned;
-        this._saveToDisk();
+        this._scheduleSaveToDisk();
         this._notifyListeners();
     }
 
@@ -175,7 +261,7 @@ export class ClipboardManager {
             return;
         const [removed] = this._entries.splice(idx, 1);
         this._deleteImageFile(removed);
-        this._saveToDisk();
+        this._scheduleSaveToDisk();
         this._notifyListeners();
     }
 
@@ -188,53 +274,150 @@ export class ClipboardManager {
                 this._deleteImageFile(entry);
         }
         this._entries = kept;
-        this._saveToDisk();
+        this._scheduleSaveToDisk();
         this._notifyListeners();
     }
 
-    _onClipboardChanged() {
-        if (!this._enabled)
+    _scheduleCapture() {
+        if (!this._enabled || !this.isCaptureEnabled())
+            return;
+
+        if (this._captureDebounceId) {
+            GLib.source_remove(this._captureDebounceId);
+            this._captureDebounceId = 0;
+        }
+
+        // Wayland clients often emit bursty owner-changed notifications while populating targets
+        this._captureDebounceId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT,
+            Timing.CAPTURE_DEBOUNCE_MS,
+            () => {
+                this._captureDebounceId = 0;
+                this._captureClipboard();
+            }
+        );
+    }
+
+    _collectMimetypes() {
+        const rawList = [];
+        try {
+            const selMimes = this._selection.get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
+            if (Array.isArray(selMimes))
+                rawList.push(...selMimes);
+        } catch {
+            // Selection may be empty
+        }
+        if (rawList.length === 0 && typeof this._clipboard.get_mimetypes === 'function') {
+            try {
+                const cbMimes = this._clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD);
+                if (Array.isArray(cbMimes))
+                    rawList.push(...cbMimes);
+            } catch {
+                // Fallback safely
+            }
+        }
+
+        const normalizedToRaw = new Map();
+        for (const raw of rawList) {
+            if (typeof raw !== 'string')
+                continue;
+            const norm = raw.split(';')[0].trim().toLowerCase();
+            if (norm && !normalizedToRaw.has(norm))
+                normalizedToRaw.set(norm, raw);
+        }
+        return normalizedToRaw;
+    }
+
+    async _captureClipboard() {
+        if (!this._enabled || !this.isCaptureEnabled())
             return;
 
         const seq = ++this._captureSeq;
-        let mimetypes = [];
-        try {
-            mimetypes = typeof this._clipboard.get_mimetypes === 'function'
-                ? this._clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD)
-                : this._selection.get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
-        } catch {
-            mimetypes = [];
-        }
+        const mimeMap = this._collectMimetypes();
 
         if (this._settings.get_boolean(SettingsKey.IGNORE_PASSWORDS) &&
-            mimetypes.includes('x-kde-passwordManagerHint'))
+            mimeMap.has('x-kde-passwordmanagerhint'))
             return;
 
-        if (this._settings.get_boolean(SettingsKey.CAPTURE_IMAGES)) {
-            const imgSpec = IMAGE_MIME_TYPES.find(spec => mimetypes.includes(spec.mime));
-            if (imgSpec) {
-                this._clipboard.get_content(
-                    St.ClipboardType.CLIPBOARD,
-                    imgSpec.mime,
-                    (_cb, bytes) => {
-                        if (!this._enabled || seq !== this._captureSeq || !bytes)
-                            return;
-                        const data = bytes.get_data();
-                        if (!data || data.length === 0)
-                            return;
-                        this._recordImage(bytes, data, imgSpec);
-                    }
-                );
-                return;
+        const captureImages = this._settings.get_boolean(SettingsKey.CAPTURE_IMAGES);
+        if (captureImages) {
+            const candidateRawMimes = [];
+            for (const spec of IMAGE_MIME_PRIORITY) {
+                const raw = mimeMap.get(spec.mime);
+                if (raw)
+                    candidateRawMimes.push({raw, ext: spec.ext, norm: spec.mime});
+            }
+
+            // If MIME discovery returned empty, probe PNG directly before falling back to text
+            if (mimeMap.size === 0)
+                candidateRawMimes.push({raw: 'image/png', ext: 'png', norm: 'image/png'});
+
+            if (candidateRawMimes.length > 0) {
+                const captured = await this._tryCaptureImageCandidates(candidateRawMimes, seq);
+                if (captured || seq !== this._captureSeq || !this._enabled)
+                    return;
             }
         }
 
         this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
-            if (!this._enabled || seq !== this._captureSeq || !text)
-                return;
-            if (text.length === 0)
+            if (!this._enabled || seq !== this._captureSeq || !text || text.length === 0)
                 return;
             this._recordText(text);
+        });
+    }
+
+    async _tryCaptureImageCandidates(candidates, seq) {
+        for (const spec of candidates) {
+            if (!this._enabled || seq !== this._captureSeq)
+                return false;
+            const bytes = await this._readSelectionBytes(spec.raw);
+            if (!this._enabled || seq !== this._captureSeq)
+                return false;
+            const rawData = bytesToUint8Array(bytes);
+            if (rawData && rawData.length > 0) {
+                const ok = await this._recordImage(bytes, rawData, spec);
+                if (ok)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    _readSelectionBytes(mime) {
+        return new Promise(resolve => {
+            let settled = false;
+            const finish = async result => {
+                if (settled)
+                    return;
+                settled = true;
+                const arr = bytesToUint8Array(result);
+                if (arr && arr.length > 0) {
+                    resolve(result);
+                    return;
+                }
+                // Fallback: transfer directly from Meta.Selection
+                try {
+                    const outStream = Gio.MemoryOutputStream.new_resizable();
+                    await transferSelectionAsync(
+                        this._selection,
+                        Meta.SelectionType.SELECTION_CLIPBOARD,
+                        mime,
+                        outStream
+                    );
+                    outStream.close(null);
+                    resolve(outStream.steal_as_bytes());
+                } catch {
+                    resolve(null);
+                }
+            };
+
+            try {
+                this._clipboard.get_content(St.ClipboardType.CLIPBOARD, mime, (_cb, bytes) => {
+                    finish(bytes);
+                });
+            } catch {
+                finish(null);
+            }
         });
     }
 
@@ -242,11 +425,8 @@ export class ClipboardManager {
         const bytes = GLib.Bytes.new(new TextEncoder().encode(text));
         const hash = this._sha256(bytes);
 
-        if (this._suppressHash === hash) {
-            this._suppressHash = null;
+        if (this._consumeSuppressed(hash))
             return;
-        }
-        this._suppressHash = null;
 
         this._upsertTextEntry(text, hash);
     }
@@ -271,67 +451,91 @@ export class ClipboardManager {
         }
 
         this._trimHistory();
-        this._saveToDisk();
+        this._scheduleSaveToDisk();
         this._notifyListeners();
     }
 
-    _recordImage(bytes, rawData, imgSpec) {
-        const hash = this._sha256(bytes);
+    async _recordImage(originalBytes, rawData, imgSpec) {
+        let finalBytes = originalBytes;
+        let finalMime = imgSpec.norm === 'image/x-png' ? 'image/png' : imgSpec.norm;
+        let finalExt = imgSpec.ext;
+        let width = 0;
+        let height = 0;
 
-        if (this._suppressHash === hash) {
-            this._suppressHash = null;
-            return;
+        try {
+            const stream = Gio.MemoryInputStream.new_from_bytes(originalBytes);
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(stream, null);
+            stream.close(null);
+            if (!pixbuf)
+                return false;
+
+            width = pixbuf.get_width();
+            height = pixbuf.get_height();
+
+            // Normalize non-PNG images to PNG so pasting into Wayland/X11 apps works universally
+            if (finalMime !== 'image/png') {
+                try {
+                    const [saved, pngBuf] = pixbuf.save_to_bufferv('png', [], []);
+                    if (saved && pngBuf && pngBuf.length > 0) {
+                        finalBytes = GLib.Bytes.new(pngBuf);
+                        finalMime = 'image/png';
+                        finalExt = 'png';
+                    }
+                } catch {
+                    // Keep original bytes if PNG conversion is unsupported
+                }
+            }
+        } catch {
+            // Clipboard payload is not a valid image
+            return false;
         }
-        this._suppressHash = null;
+
+        const hash = this._sha256(finalBytes);
+        const rawHash = this._sha256(originalBytes);
+        if (this._consumeSuppressed(hash) || this._consumeSuppressed(rawHash))
+            return true;
 
         const existingIdx = this._entries.findIndex(
-            e => e.type === EntryType.IMAGE && e.hash === hash
+            e => e.type === EntryType.IMAGE && (e.hash === hash || e.hash === rawHash)
         );
         if (existingIdx !== -1) {
             const [existing] = this._entries.splice(existingIdx, 1);
             existing.timestamp = Date.now();
             this._entries.unshift(existing);
             this._trimHistory();
-            this._saveToDisk();
+            this._scheduleSaveToDisk();
             this._notifyListeners();
-            return;
+            return true;
         }
 
         const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-        const imageFile = `img-${id}.${imgSpec.ext}`;
+        const imageFile = `img-${id}.${finalExt}`;
         const path = GLib.build_filenamev([this._imagesDir, imageFile]);
 
         try {
             const file = Gio.File.new_for_path(path);
-            file.replace_contents(rawData, null, false, Gio.FileCreateFlags.PRIVATE, null);
-
-            let width = 0;
-            let height = 0;
-            try {
-                const pixbuf = GdkPixbuf.Pixbuf.new_from_file(path);
-                width = pixbuf.get_width();
-                height = pixbuf.get_height();
-            } catch {
-                // Dimensions are optional metadata
-            }
+            await replaceFileBytesAsync(file, finalBytes);
 
             this._entries.unshift({
                 id,
                 type: EntryType.IMAGE,
                 imageFile,
-                mimeType: imgSpec.mime,
+                mimeType: finalMime,
                 width,
                 height,
+                byteSize: finalBytes.get_size(),
                 hash,
                 pinned: false,
                 timestamp: Date.now(),
             });
 
             this._trimHistory();
-            this._saveToDisk();
+            this._scheduleSaveToDisk();
             this._notifyListeners();
+            return true;
         } catch (e) {
             console.error(`GWClipb: failed to store clipboard image: ${e.message}`);
+            return false;
         }
     }
 
@@ -393,28 +597,71 @@ export class ClipboardManager {
         }
     }
 
-    _saveToDisk() {
+    _scheduleSaveToDisk() {
+        this._dirtySave = true;
+        if (this._saveDebounceId)
+            return;
+
+        this._saveDebounceId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT,
+            Timing.SAVE_DEBOUNCE_MS,
+            () => {
+                this._saveDebounceId = 0;
+                this._saveToDiskAsync();
+            }
+        );
+    }
+
+    async _saveToDiskAsync() {
+        if (!this._dirtySave)
+            return;
+        this._dirtySave = false;
+        try {
+            const file = Gio.File.new_for_path(this._historyPath);
+            const bytes = GLib.Bytes.new(new TextEncoder().encode(JSON.stringify(this._entries)));
+            await replaceFileBytesAsync(file, bytes);
+        } catch (e) {
+            console.error(`GWClipb: failed to save history: ${e.message}`);
+        }
+    }
+
+    _flushSaveToDiskSync() {
+        if (!this._dirtySave)
+            return;
+        this._dirtySave = false;
         try {
             const file = Gio.File.new_for_path(this._historyPath);
             const payload = new TextEncoder().encode(JSON.stringify(this._entries));
             file.replace_contents(payload, null, false, Gio.FileCreateFlags.PRIVATE, null);
         } catch (e) {
-            console.error(`GWClipb: failed to save history: ${e.message}`);
+            console.error(`GWClipb: failed to flush history: ${e.message}`);
         }
     }
 
     destroy() {
         this._enabled = false;
         this._captureSeq++;
-        if (this._initialSyncId) {
-            GLib.source_remove(this._initialSyncId);
-            this._initialSyncId = 0;
+
+        for (const idAttr of ['_initialSyncId', '_captureDebounceId', '_saveDebounceId']) {
+            if (this[idAttr]) {
+                GLib.source_remove(this[idAttr]);
+                this[idAttr] = 0;
+            }
         }
+
+        this._flushSaveToDiskSync();
+
         if (this._selection && this._selectionChangedId) {
             this._selection.disconnect(this._selectionChangedId);
             this._selectionChangedId = 0;
         }
+        if (this._settings && this._captureEnabledId) {
+            this._settings.disconnect(this._captureEnabledId);
+            this._captureEnabledId = 0;
+        }
+
         this._listeners.clear();
+        this._suppressHashes.clear();
         this._selection = null;
         this._clipboard = null;
         this._settings = null;

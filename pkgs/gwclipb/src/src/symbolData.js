@@ -3,6 +3,7 @@
  */
 
 export const SYMBOL_CATEGORIES = [
+    {id: 'recent', label: 'Recent'},
     {id: 'all', label: 'All'},
     {id: 'punct', label: 'Punctuation'},
     {id: 'arrows', label: 'Arrows'},

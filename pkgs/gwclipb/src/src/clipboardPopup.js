@@ -1,5 +1,4 @@
 import Clutter from 'gi://Clutter';
-import Cogl from 'gi://Cogl';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -15,10 +14,44 @@ import {EntryType, Layout, SettingsKey, TabId, Timing} from './constants.js';
 import {EMOJI_CATEGORIES, EMOJI_ITEMS} from './emojiData.js';
 import {SYMBOL_CATEGORIES, SYMBOL_ITEMS} from './symbolData.js';
 
-function makeActionButton({styleClass, iconName, iconSize = 14, label = null, onClick}) {
-    const child = label
-        ? new St.Label({text: label, y_align: Clutter.ActorAlign.CENTER})
-        : new St.Icon({icon_name: iconName, icon_size: iconSize});
+function attachClickHandler(actor, onClick, {stopPropagation = true} = {}) {
+    let pressed = false;
+    const stop = stopPropagation ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
+
+    actor.connect('button-press-event', (_a, event) => {
+        if (event.get_button() === Clutter.BUTTON_PRIMARY)
+            pressed = true;
+        return stop;
+    });
+    actor.connect('button-release-event', (_a, event) => {
+        const wasPressed = pressed;
+        pressed = false;
+        if (wasPressed && event.get_button() === Clutter.BUTTON_PRIMARY)
+            onClick?.(event);
+        return stop;
+    });
+    actor.connect('leave-event', () => {
+        pressed = false;
+        return Clutter.EVENT_PROPAGATE;
+    });
+}
+
+function makeActionButton({styleClass, iconName = null, iconSize = 14, label = null, onClick}) {
+    let child;
+    if (iconName && label) {
+        const box = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'gwclipb-btn-inner',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        box.add_child(new St.Icon({icon_name: iconName, icon_size: iconSize}));
+        box.add_child(new St.Label({text: label, y_align: Clutter.ActorAlign.CENTER}));
+        child = box;
+    } else if (label) {
+        child = new St.Label({text: label, y_align: Clutter.ActorAlign.CENTER});
+    } else {
+        child = new St.Icon({icon_name: iconName, icon_size: iconSize});
+    }
 
     const btn = new St.Bin({
         style_class: styleClass,
@@ -28,26 +61,59 @@ function makeActionButton({styleClass, iconName, iconSize = 14, label = null, on
         can_focus: false,
         y_align: Clutter.ActorAlign.CENTER,
     });
-
-    let pressed = false;
-    btn.connect('button-press-event', (_actor, event) => {
-        if (event.get_button() === Clutter.BUTTON_PRIMARY)
-            pressed = true;
-        return Clutter.EVENT_STOP;
-    });
-    btn.connect('button-release-event', (_actor, event) => {
-        const wasPressed = pressed;
-        pressed = false;
-        if (wasPressed && event.get_button() === Clutter.BUTTON_PRIMARY)
-            onClick?.();
-        return Clutter.EVENT_STOP;
-    });
-    btn.connect('leave-event', () => {
-        pressed = false;
-        return Clutter.EVENT_PROPAGATE;
-    });
-
+    attachClickHandler(btn, onClick);
     return btn;
+}
+
+function formatRelativeTime(timestamp) {
+    if (!timestamp)
+        return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+    if (diffSec < 45)
+        return 'Just now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60)
+        return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24)
+        return `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1)
+        return 'Yesterday';
+    return `${diffDay}d ago`;
+}
+
+function formatByteSize(bytes) {
+    if (!bytes || bytes <= 0)
+        return '';
+    if (bytes < 1024)
+        return `${bytes} B`;
+    if (bytes < 1024 * 1024)
+        return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTextPreview(text) {
+    const trimmed = text.replace(/\r\n/g, '\n').trim();
+    if (!trimmed)
+        return '(whitespace)';
+    const lines = trimmed.split('\n').slice(0, 3).map(l => l.trimEnd());
+    let joined = lines.join('\n');
+    if (joined.length > 220)
+        joined = `${joined.slice(0, 219)}…`;
+    return joined;
+}
+
+function formatCodepoints(str) {
+    const cps = [];
+    for (const ch of str) {
+        const cp = ch.codePointAt(0);
+        if (cp !== undefined)
+            cps.push(`U+${cp.toString(16).toUpperCase().padStart(4, '0')}`);
+        if (cps.length >= 2)
+            break;
+    }
+    return cps.join(' ');
 }
 
 /**
@@ -75,19 +141,24 @@ class ClipboardPopup extends St.Widget {
         this._hasModal = false;
         this._modalGrab = null;
         this._unredirectDisabled = false;
+        this._searchDebounceId = 0;
+        this._gridBatchIdleId = 0;
 
         this._activeTab = TabId.CLIPBOARD;
         this._emojiCategory = 'all';
         this._symbolCategory = 'all';
         this._selectedIndex = 0;
+        this._prevSelectedIndex = -1;
 
-        /** @type {Array<{actor: Clutter.Actor, onActivate: () => void, caption?: string}>} */
+        /** @type {Array<{actor: Clutter.Actor, onActivate: (opts?: object) => void, entry?: object, caption?: string}>} */
         this._visibleItems = [];
 
         this._buildUI();
         this._bindEvents();
+        this._syncCaptureButton();
 
         this._unsubClipboard = this._clipboardManager.onChanged(() => {
+            this._syncCaptureButton();
             if (this._isOpen && this._activeTab === TabId.CLIPBOARD)
                 this._renderActiveTab(false);
         });
@@ -115,7 +186,7 @@ class ClipboardPopup extends St.Widget {
         this._panel.connect('button-release-event', () => Clutter.EVENT_STOP);
         this.add_child(this._panel);
 
-        // --- Header: GTK4 ViewSwitcher-style Tabs + Clear All ---
+        // --- Header: GTK4 ViewSwitcher Tabs + Capture Toggle + Clear ---
         this._headerBar = new St.BoxLayout({
             style_class: 'gwclipb-header',
             orientation: Clutter.Orientation.HORIZONTAL,
@@ -150,28 +221,39 @@ class ClipboardPopup extends St.Widget {
                 track_hover: true,
                 x_expand: true,
             });
-            let pressed = false;
-            btn.connect('button-press-event', (_a, ev) => {
-                if (ev.get_button() === Clutter.BUTTON_PRIMARY)
-                    pressed = true;
-                return Clutter.EVENT_STOP;
-            });
-            btn.connect('button-release-event', (_a, ev) => {
-                const was = pressed;
-                pressed = false;
-                if (was && ev.get_button() === Clutter.BUTTON_PRIMARY)
-                    this._switchTab(tab.id);
-                return Clutter.EVENT_STOP;
-            });
-            btn.connect('leave-event', () => {
-                pressed = false;
-                return Clutter.EVENT_PROPAGATE;
-            });
+            attachClickHandler(btn, () => this._switchTab(tab.id));
 
             this._tabButtons[tab.id] = btn;
             this._tabStrip.add_child(btn);
         }
         this._headerBar.add_child(this._tabStrip);
+
+        this._captureIcon = new St.Icon({icon_name: 'media-record-symbolic', icon_size: 12});
+        this._captureLabel = new St.Label({text: 'REC', y_align: Clutter.ActorAlign.CENTER});
+        const captureInner = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'gwclipb-btn-inner',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        captureInner.add_child(this._captureIcon);
+        captureInner.add_child(this._captureLabel);
+
+        this._captureButton = new St.Bin({
+            style_class: 'gwclipb-capture-btn',
+            child: captureInner,
+            reactive: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        attachClickHandler(this._captureButton, () => {
+            const next = !this._clipboardManager.isCaptureEnabled();
+            this._clipboardManager.setCaptureEnabled(next);
+            this._syncCaptureButton();
+            this._statusLabel.text = next
+                ? 'Clipboard capturing resumed'
+                : 'Clipboard capturing paused';
+        });
+        this._headerBar.add_child(this._captureButton);
 
         this._clearButton = makeActionButton({
             styleClass: 'gwclipb-clear-btn',
@@ -192,6 +274,24 @@ class ClipboardPopup extends St.Widget {
             new St.Icon({icon_name: 'edit-find-symbolic', icon_size: 14})
         );
         this._panel.add_child(this._searchEntry);
+
+        // --- Paused Banner (shown when capturing is turned off) ---
+        this._pausedBanner = new St.Bin({
+            style_class: 'gwclipb-paused-banner',
+            reactive: true,
+            track_hover: true,
+            visible: false,
+            x_expand: true,
+            child: new St.Label({
+                text: 'Capturing paused — new copies are not saved (click to resume)',
+                x_align: Clutter.ActorAlign.CENTER,
+            }),
+        });
+        attachClickHandler(this._pausedBanner, () => {
+            this._clipboardManager.setCaptureEnabled(true);
+            this._syncCaptureButton();
+        });
+        this._panel.add_child(this._pausedBanner);
 
         // --- Category Chips Row (Emoji / Symbols tabs) ---
         this._categoryScroll = new St.ScrollView({
@@ -235,6 +335,23 @@ class ClipboardPopup extends St.Widget {
         this._panel.add_child(this._statusLabel);
     }
 
+    _syncCaptureButton() {
+        const enabled = this._clipboardManager.isCaptureEnabled();
+        if (enabled) {
+            this._captureButton.add_style_class_name('active');
+            this._captureButton.remove_style_class_name('paused');
+            this._captureIcon.icon_name = 'media-record-symbolic';
+            this._captureLabel.text = 'REC';
+        } else {
+            this._captureButton.remove_style_class_name('active');
+            this._captureButton.add_style_class_name('paused');
+            this._captureIcon.icon_name = 'media-playback-pause-symbolic';
+            this._captureLabel.text = 'Paused';
+        }
+        if (this._pausedBanner)
+            this._pausedBanner.visible = !enabled && this._activeTab === TabId.CLIPBOARD;
+    }
+
     _bindEvents() {
         Main.layoutManager.connectObject(
             'system-modal-opened',
@@ -248,8 +365,18 @@ class ClipboardPopup extends St.Widget {
         });
 
         this._searchEntry.clutter_text.connect('text-changed', () => {
-            if (this._isOpen)
-                this._renderActiveTab(true);
+            if (!this._isOpen)
+                return;
+            this._cancelSearchDebounce();
+            this._searchDebounceId = GLib.timeout_add_once(
+                GLib.PRIORITY_DEFAULT,
+                Timing.SEARCH_DEBOUNCE_MS,
+                () => {
+                    this._searchDebounceId = 0;
+                    if (this._isOpen)
+                        this._renderActiveTab(true);
+                }
+            );
         });
 
         const handleKey = (_actor, event) => this._onKeyPress(event);
@@ -262,10 +389,34 @@ class ClipboardPopup extends St.Widget {
             return Clutter.EVENT_PROPAGATE;
 
         const symbol = event.get_key_symbol();
-        const ctrl = (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0;
+        const state = event.get_state();
+        const ctrl = (state & Clutter.ModifierType.CONTROL_MASK) !== 0;
+        const alt = (state & Clutter.ModifierType.MOD1_MASK) !== 0;
+        const shift = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
 
         if (symbol === Clutter.KEY_Escape) {
-            this.close();
+            if (this._searchEntry.get_text().length > 0)
+                this._searchEntry.set_text('');
+            else
+                this.close();
+            return Clutter.EVENT_STOP;
+        }
+
+        if (ctrl && (symbol === Clutter.KEY_f || symbol === Clutter.KEY_F)) {
+            this._searchEntry.grab_key_focus();
+            return Clutter.EVENT_STOP;
+        }
+
+        if (ctrl && symbol === Clutter.KEY_1) {
+            this._switchTab(TabId.CLIPBOARD);
+            return Clutter.EVENT_STOP;
+        }
+        if (ctrl && symbol === Clutter.KEY_2) {
+            this._switchTab(TabId.EMOJI);
+            return Clutter.EVENT_STOP;
+        }
+        if (ctrl && symbol === Clutter.KEY_3) {
+            this._switchTab(TabId.SYMBOLS);
             return Clutter.EVENT_STOP;
         }
 
@@ -281,8 +432,23 @@ class ClipboardPopup extends St.Widget {
         if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
             const item = this._visibleItems[this._selectedIndex];
             if (item)
-                item.onActivate();
+                item.onActivate({copyOnly: ctrl || shift});
             return Clutter.EVENT_STOP;
+        }
+
+        // Clipboard-specific quick actions (Ctrl+P / Alt+P to pin, Delete to remove)
+        if (this._activeTab === TabId.CLIPBOARD) {
+            const current = this._visibleItems[this._selectedIndex];
+            if (current?.entry) {
+                if ((ctrl || alt) && (symbol === Clutter.KEY_p || symbol === Clutter.KEY_P)) {
+                    this._clipboardManager.togglePin(current.entry.id);
+                    return Clutter.EVENT_STOP;
+                }
+                if (symbol === Clutter.KEY_Delete) {
+                    this._clipboardManager.deleteEntry(current.entry.id);
+                    return Clutter.EVENT_STOP;
+                }
+            }
         }
 
         const isGrid = this._activeTab !== TabId.CLIPBOARD;
@@ -297,7 +463,6 @@ class ClipboardPopup extends St.Widget {
             return Clutter.EVENT_STOP;
         }
 
-        // Allow Left/Right navigation in Emoji/Symbols grid when search bar is empty
         if (isGrid && this._searchEntry.get_text().length === 0) {
             if (symbol === Clutter.KEY_Right) {
                 this._moveSelection(1);
@@ -325,8 +490,11 @@ class ClipboardPopup extends St.Widget {
     }
 
     open(tabId = TabId.CLIPBOARD) {
-        const monitorIndex = Main.layoutManager.currentIndex ?? Main.layoutManager.primaryIndex;
-        const monitor = Main.layoutManager.monitors[monitorIndex] || Main.layoutManager.primaryMonitor;
+        const monitor =
+            Main.layoutManager.focusMonitor ||
+            Main.layoutManager.currentMonitor ||
+            Main.layoutManager.primaryMonitor;
+        const monitorIndex = monitor.index ?? Main.layoutManager.primaryIndex;
         this.set_position(monitor.x, monitor.y);
         this.set_size(monitor.width, monitor.height);
 
@@ -353,6 +521,7 @@ class ClipboardPopup extends St.Widget {
         this._disableUnredirect();
 
         this._searchEntry.set_text('');
+        this._syncCaptureButton();
         this._switchTab(tabId);
 
         if (!this._hasModal) {
@@ -393,6 +562,8 @@ class ClipboardPopup extends St.Widget {
 
         this._clearButton.visible = tabId === TabId.CLIPBOARD;
         this._categoryScroll.visible = tabId !== TabId.CLIPBOARD;
+        this._pausedBanner.visible =
+            tabId === TabId.CLIPBOARD && !this._clipboardManager.isCaptureEnabled();
 
         if (tabId === TabId.CLIPBOARD)
             this._searchEntry.hint_text = 'Search clipboard…';
@@ -434,9 +605,25 @@ class ClipboardPopup extends St.Widget {
         }
     }
 
+    _cancelPendingRenders() {
+        if (this._gridBatchIdleId) {
+            GLib.source_remove(this._gridBatchIdleId);
+            this._gridBatchIdleId = 0;
+        }
+    }
+
+    _cancelSearchDebounce() {
+        if (this._searchDebounceId) {
+            GLib.source_remove(this._searchDebounceId);
+            this._searchDebounceId = 0;
+        }
+    }
+
     _renderActiveTab(resetSelection) {
+        this._cancelPendingRenders();
         this._contentBox.destroy_all_children();
         this._visibleItems = [];
+        this._prevSelectedIndex = -1;
         this._scrollView.vadjustment.value = 0;
 
         const query = this._searchEntry.get_text().trim().toLowerCase();
@@ -460,7 +647,8 @@ class ClipboardPopup extends St.Widget {
         let entries = this._clipboardManager.getEntries();
         if (query.length > 0) {
             entries = entries.filter(e =>
-                e.type === EntryType.TEXT && e.text.toLowerCase().includes(query)
+                (e.type === EntryType.TEXT && e.text.toLowerCase().includes(query)) ||
+                (e.type === EntryType.IMAGE && 'image png screenshot'.includes(query))
             );
         }
 
@@ -470,24 +658,35 @@ class ClipboardPopup extends St.Widget {
                 text: query ? 'No matching clipboard items' : 'Clipboard history is empty',
                 x_align: Clutter.ActorAlign.CENTER,
             }));
-            this._statusLabel.text = 'Copy text or images to save them here';
+            this._statusLabel.text = this._clipboardManager.isCaptureEnabled()
+                ? 'Copy text or images to save them here'
+                : 'Capturing is paused — click REC to resume';
             return;
         }
 
-        for (const entry of entries) {
-            const card = this._createClipboardCard(entry);
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            const card = this._createClipboardCard(entry, i);
             this._contentBox.add_child(card);
+
+            const timeStr = formatRelativeTime(entry.timestamp);
+            const sizeInfo = entry.type === EntryType.IMAGE
+                ? `Image ${entry.width || '?'}×${entry.height || '?'}`
+                : `${entry.text.length} chars`;
+            const caption = timeStr
+                ? `${sizeInfo}  •  ${timeStr}  •  Enter paste, Ctrl+P pin, Del delete`
+                : `${sizeInfo}  •  Enter paste, Ctrl+P pin, Del delete`;
+
             this._visibleItems.push({
                 actor: card,
-                caption: entry.type === EntryType.IMAGE
-                    ? `Image (${entry.width || '?'}×${entry.height || '?'})`
-                    : `${entry.text.length} chars`,
-                onActivate: () => this._activateClipboardEntry(entry),
+                entry,
+                caption,
+                onActivate: opts => this._activateClipboardEntry(entry, opts),
             });
         }
     }
 
-    _createClipboardCard(entry) {
+    _createClipboardCard(entry, idx) {
         const card = new St.BoxLayout({
             style_class: entry.pinned ? 'gwclipb-card pinned' : 'gwclipb-card',
             orientation: Clutter.Orientation.VERTICAL,
@@ -503,13 +702,11 @@ class ClipboardPopup extends St.Widget {
         });
 
         if (entry.type === EntryType.IMAGE) {
-            const thumb = this._createImagePreview(entry);
-            topRow.add_child(thumb);
+            topRow.add_child(this._createImagePreview(entry));
         } else {
-            const previewText = entry.text.replace(/\s+/g, ' ').trim().slice(0, 240);
             const label = new St.Label({
                 style_class: 'gwclipb-card-text',
-                text: previewText || '(whitespace)',
+                text: formatTextPreview(entry.text),
                 x_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
             });
@@ -543,68 +740,89 @@ class ClipboardPopup extends St.Widget {
         topRow.add_child(actionsBox);
         card.add_child(topRow);
 
+        // Meta strip (timestamp, image dimensions/size, pinned indicator)
+        const metaParts = [];
+        if (entry.pinned)
+            metaParts.push('Pinned');
         if (entry.type === EntryType.IMAGE) {
+            if (entry.width && entry.height)
+                metaParts.push(`${entry.width} × ${entry.height}`);
+            const sz = formatByteSize(entry.byteSize);
+            if (sz)
+                metaParts.push(sz);
+        }
+        const ago = formatRelativeTime(entry.timestamp);
+        if (ago)
+            metaParts.push(ago);
+
+        if (metaParts.length > 0) {
             card.add_child(new St.Label({
                 style_class: 'gwclipb-card-meta',
-                text: entry.width && entry.height
-                    ? `Image  •  ${entry.width} × ${entry.height}`
-                    : 'Image',
+                text: metaParts.join('  •  '),
             }));
         }
 
-        let pressed = false;
-        card.connect('button-press-event', (_actor, event) => {
-            if (event.get_button() === Clutter.BUTTON_PRIMARY)
-                pressed = true;
-            return Clutter.EVENT_STOP;
+        card.connect('notify::hover', () => {
+            if (card.hover && this._selectedIndex !== idx) {
+                this._selectedIndex = idx;
+                this._updateSelectionVisuals(false);
+            }
         });
-        card.connect('button-release-event', (_actor, event) => {
-            const was = pressed;
-            pressed = false;
-            if (was && event.get_button() === Clutter.BUTTON_PRIMARY)
-                this._activateClipboardEntry(entry);
-            return Clutter.EVENT_STOP;
-        });
-        card.connect('leave-event', () => {
-            pressed = false;
-            return Clutter.EVENT_PROPAGATE;
-        });
+        attachClickHandler(card, () => this._activateClipboardEntry(entry));
 
         return card;
     }
 
     _createImagePreview(entry) {
         const path = this._clipboardManager.getImagePath(entry);
-        try {
-            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path,
-                Layout.IMAGE_PREVIEW_MAX_W,
-                Layout.IMAGE_PREVIEW_MAX_H,
-                true
+        if (!path) {
+            return new St.Label({
+                style_class: 'gwclipb-card-text',
+                text: '(Image unavailable)',
+                x_expand: true,
+            });
+        }
+
+        let w = entry.width || 0;
+        let h = entry.height || 0;
+        if (w <= 0 || h <= 0) {
+            try {
+                const [fmt, imgW, imgH] = GdkPixbuf.Pixbuf.get_file_info(path);
+                if (fmt && imgW > 0 && imgH > 0) {
+                    w = imgW;
+                    h = imgH;
+                    entry.width = imgW;
+                    entry.height = imgH;
+                }
+            } catch {
+                // Fall back to default preview dimensions
+            }
+        }
+
+        let dispW = 240;
+        let dispH = 120;
+        if (w > 0 && h > 0) {
+            const scale = Math.min(
+                Layout.IMAGE_PREVIEW_MAX_W / w,
+                Layout.IMAGE_PREVIEW_MAX_H / h,
+                1
             );
-            const w = pixbuf.get_width();
-            const h = pixbuf.get_height();
-            const format = pixbuf.get_has_alpha()
-                ? Cogl.PixelFormat.RGBA_8888
-                : Cogl.PixelFormat.RGB_888;
-            const bytes = GLib.Bytes.new(pixbuf.get_pixels());
-            const content = St.ImageContent.new_with_preferred_size(w, h);
-            const coglContext =
-                global.stage?.context?.get_backend?.()?.get_cogl_context?.() ??
-                Clutter.get_default_backend?.()?.get_cogl_context?.();
+            dispW = Math.max(48, Math.round(w * scale));
+            dispH = Math.max(36, Math.round(h * scale));
+        }
 
-            if (content.set_bytes.length === 6 && coglContext)
-                content.set_bytes(coglContext, bytes, format, w, h, pixbuf.get_rowstride());
-            else
-                content.set_bytes(bytes, format, w, h, pixbuf.get_rowstride());
-
-            return new St.Bin({
+        try {
+            const uri = GLib.filename_to_uri(path, null).replace(/"/g, '%22');
+            const thumb = new St.Widget({
                 style_class: 'gwclipb-image-thumb',
-                width: w,
-                height: h,
-                content,
+                width: dispW,
+                height: dispH,
+                style: `background-image: url("${uri}"); background-size: contain; background-position: center;`,
+            });
+            return new St.Bin({
                 x_expand: true,
                 x_align: Clutter.ActorAlign.START,
+                child: thumb,
             });
         } catch {
             return new St.Label({
@@ -617,9 +835,10 @@ class ClipboardPopup extends St.Widget {
 
     _renderCharGrid(allItems, activeCategory, query, isEmoji) {
         let items = allItems;
+        const recentKey = isEmoji ? SettingsKey.RECENT_EMOJIS : SettingsKey.RECENT_SYMBOLS;
 
-        if (isEmoji && activeCategory === 'recent' && query.length === 0) {
-            const recents = this._settings.get_strv(SettingsKey.RECENT_EMOJIS);
+        if (activeCategory === 'recent' && query.length === 0) {
+            const recents = this._settings.get_strv(recentKey);
             const byChar = new Map(allItems.map(item => [item.char, item]));
             items = recents.map(ch => byChar.get(ch) || {char: ch, name: ch, cat: 'recent'});
         } else if (activeCategory !== 'all' && query.length === 0) {
@@ -632,8 +851,8 @@ class ClipboardPopup extends St.Widget {
         if (items.length === 0) {
             this._contentBox.add_child(new St.Label({
                 style_class: 'gwclipb-empty',
-                text: isEmoji && activeCategory === 'recent'
-                    ? 'No recent emojis yet'
+                text: activeCategory === 'recent'
+                    ? `No recent ${isEmoji ? 'emojis' : 'symbols'} yet`
                     : 'No matching characters',
                 x_align: Clutter.ActorAlign.CENTER,
             }));
@@ -641,95 +860,103 @@ class ClipboardPopup extends St.Widget {
             return;
         }
 
-        for (let i = 0; i < items.length; i += Layout.GRID_COLUMNS) {
-            const row = new St.BoxLayout({
-                style_class: 'gwclipb-grid-row',
-                orientation: Clutter.Orientation.HORIZONTAL,
-                x_expand: true,
-            });
+        const chunkCount = Layout.GRID_BATCH_ROWS * Layout.GRID_COLUMNS;
+        let offset = 0;
 
-            const slice = items.slice(i, i + Layout.GRID_COLUMNS);
-            for (const item of slice) {
-                const idx = this._visibleItems.length;
-                const tile = new St.Bin({
-                    style_class: isEmoji ? 'gwclipb-tile emoji' : 'gwclipb-tile symbol',
-                    child: new St.Label({
-                        text: item.char,
-                        x_align: Clutter.ActorAlign.CENTER,
-                        y_align: Clutter.ActorAlign.CENTER,
-                    }),
-                    reactive: true,
-                    track_hover: true,
+        const appendChunk = () => {
+            const end = Math.min(items.length, offset + chunkCount);
+            for (let i = offset; i < end; i += Layout.GRID_COLUMNS) {
+                const row = new St.BoxLayout({
+                    style_class: 'gwclipb-grid-row',
+                    orientation: Clutter.Orientation.HORIZONTAL,
                     x_expand: true,
                 });
 
-                let pressed = false;
-                tile.connect('button-press-event', (_a, ev) => {
-                    if (ev.get_button() === Clutter.BUTTON_PRIMARY)
-                        pressed = true;
-                    return Clutter.EVENT_STOP;
-                });
-                tile.connect('button-release-event', (_a, ev) => {
-                    const was = pressed;
-                    pressed = false;
-                    if (was && ev.get_button() === Clutter.BUTTON_PRIMARY)
-                        this._activateCharacter(item, isEmoji);
-                    return Clutter.EVENT_STOP;
-                });
-                tile.connect('notify::hover', () => {
-                    if (tile.hover) {
-                        this._selectedIndex = idx;
-                        this._updateSelectionVisuals(false);
-                    }
-                });
-                tile.connect('leave-event', () => {
-                    pressed = false;
-                    return Clutter.EVENT_PROPAGATE;
-                });
+                const slice = items.slice(i, Math.min(end, i + Layout.GRID_COLUMNS));
+                for (const item of slice) {
+                    const idx = this._visibleItems.length;
+                    const tile = new St.Bin({
+                        style_class: isEmoji ? 'gwclipb-tile emoji' : 'gwclipb-tile symbol',
+                        child: new St.Label({
+                            text: item.char,
+                            x_align: Clutter.ActorAlign.CENTER,
+                            y_align: Clutter.ActorAlign.CENTER,
+                        }),
+                        reactive: true,
+                        track_hover: true,
+                        x_expand: true,
+                    });
 
-                row.add_child(tile);
-                this._visibleItems.push({
-                    actor: tile,
-                    caption: `${item.char}  ${item.name}`,
-                    onActivate: () => this._activateCharacter(item, isEmoji),
-                });
+                    attachClickHandler(tile, () => this._activateCharacter(item, isEmoji));
+                    tile.connect('notify::hover', () => {
+                        if (tile.hover && this._selectedIndex !== idx) {
+                            this._selectedIndex = idx;
+                            this._updateSelectionVisuals(false);
+                        }
+                    });
+
+                    row.add_child(tile);
+                    this._visibleItems.push({
+                        actor: tile,
+                        caption: `${item.char}  ${item.name}  •  ${formatCodepoints(item.char)}`,
+                        onActivate: opts => this._activateCharacter(item, isEmoji, opts),
+                    });
+                }
+
+                for (let pad = slice.length; pad < Layout.GRID_COLUMNS; pad++)
+                    row.add_child(new St.Widget({x_expand: true}));
+
+                this._contentBox.add_child(row);
             }
 
-            // Pad partial trailing row so grid columns stay even
-            for (let pad = slice.length; pad < Layout.GRID_COLUMNS; pad++) {
-                row.add_child(new St.Widget({x_expand: true}));
-            }
+            offset = end;
+            if (offset < items.length)
+                return GLib.SOURCE_CONTINUE;
+            this._gridBatchIdleId = 0;
+            return GLib.SOURCE_REMOVE;
+        };
 
-            this._contentBox.add_child(row);
+        // Render viewport-filling batch synchronously, then stream remaining rows on idle
+        appendChunk();
+        if (offset < items.length) {
+            this._gridBatchIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                if (!this._isOpen) {
+                    this._gridBatchIdleId = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                return appendChunk();
+            });
         }
     }
 
     _moveSelection(delta) {
         if (this._visibleItems.length === 0)
             return;
-        this._selectedIndex = Math.max(
+        const next = Math.max(
             0,
             Math.min(this._visibleItems.length - 1, this._selectedIndex + delta)
         );
+        if (next === this._selectedIndex)
+            return;
+        this._selectedIndex = next;
         this._updateSelectionVisuals(true);
     }
 
     _updateSelectionVisuals(scrollIntoView) {
-        for (let i = 0; i < this._visibleItems.length; i++) {
-            const {actor} = this._visibleItems[i];
-            if (i === this._selectedIndex)
-                actor.add_style_class_name('selected');
-            else
-                actor.remove_style_class_name('selected');
-        }
+        if (this._prevSelectedIndex >= 0 && this._prevSelectedIndex !== this._selectedIndex)
+            this._visibleItems[this._prevSelectedIndex]?.actor.remove_style_class_name('selected');
 
         const current = this._visibleItems[this._selectedIndex];
         if (current) {
+            current.actor.add_style_class_name('selected');
+            this._prevSelectedIndex = this._selectedIndex;
             this._statusLabel.text = current.caption || '';
             if (scrollIntoView)
                 this._ensureActorVisible(current.actor);
         } else {
-            this._statusLabel.text = '';
+            this._prevSelectedIndex = -1;
+            if (this._activeTab !== TabId.CLIPBOARD)
+                this._statusLabel.text = '';
         }
     }
 
@@ -746,24 +973,34 @@ class ClipboardPopup extends St.Widget {
             vadj.value = Math.max(0, relBottom - vadj.page_size + 6);
     }
 
-    _activateClipboardEntry(entry) {
+    _activateClipboardEntry(entry, {copyOnly = false} = {}) {
         this._clipboardManager.copyEntryToClipboard(entry);
+        if (copyOnly) {
+            this._statusLabel.text = 'Copied to clipboard';
+            return;
+        }
         this.close();
         this._pasteHelper.schedulePaste();
     }
 
-    _activateCharacter(item, isEmoji) {
-        if (isEmoji)
-            this._recordRecentEmoji(item.char);
+    _activateCharacter(item, isEmoji, {copyOnly = false} = {}) {
+        this._recordRecentChar(
+            item.char,
+            isEmoji ? SettingsKey.RECENT_EMOJIS : SettingsKey.RECENT_SYMBOLS
+        );
         this._clipboardManager.copyTextToClipboard(item.char, {addToHistory: true});
+        if (copyOnly) {
+            this._statusLabel.text = `Copied ${item.char} to clipboard`;
+            return;
+        }
         this.close();
         this._pasteHelper.schedulePaste();
     }
 
-    _recordRecentEmoji(ch) {
-        const current = this._settings.get_strv(SettingsKey.RECENT_EMOJIS);
-        const next = [ch, ...current.filter(e => e !== ch)].slice(0, Layout.MAX_RECENT_EMOJIS);
-        this._settings.set_strv(SettingsKey.RECENT_EMOJIS, next);
+    _recordRecentChar(ch, settingsKey) {
+        const current = this._settings.get_strv(settingsKey);
+        const next = [ch, ...current.filter(e => e !== ch)].slice(0, Layout.MAX_RECENT_ITEMS);
+        this._settings.set_strv(settingsKey, next);
     }
 
     close() {
@@ -772,6 +1009,8 @@ class ClipboardPopup extends St.Widget {
 
         this._isOpen = false;
         this.reactive = false;
+        this._cancelSearchDebounce();
+        this._cancelPendingRenders();
         this._releaseModal();
         this._caretLocator.setPaused(false);
 
@@ -820,6 +1059,8 @@ class ClipboardPopup extends St.Widget {
 
     destroy() {
         this._isOpen = false;
+        this._cancelSearchDebounce();
+        this._cancelPendingRenders();
         this._unsubClipboard?.();
         this._unsubClipboard = null;
         this._caretLocator?.destroy();
