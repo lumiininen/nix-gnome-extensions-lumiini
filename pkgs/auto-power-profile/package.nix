@@ -10,13 +10,13 @@ let
 in
 stdenv.mkDerivation {
   pname = "gnome-shell-extension-auto-power-profile";
-  version = "34-unstable-2026-12-04";
+  version = "34-unstable-2026-12-16";
 
   src = fetchFromGitHub {
     owner = "dmy3k";
     repo = "auto-power-profile";
-    rev = "3f721c9147b733f8f4725897b4c72f42ac7e10f2";
-    hash = "sha256-pVb+Rx3hpE3PQ++U+lVl0yedFKb6i6E2E/Vr3B4ilBM=";
+    rev = "aa50a9bc3e2111165e41bc1eb75d84c652a1ccf3";
+    hash = "sha256-dQSGlmR1ImaAa8QQPZKhf3111vD2PaI0AT7kgWv+w7U=";
   };
 
   nativeBuildInputs = [
